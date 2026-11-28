@@ -114,7 +114,7 @@ dependencies {
         }
     )
 
-    implementation("io.ktor:ktor-client-core:3.0.3")
+    implementation("io.ktor:ktor-client-core:3.6.1")
     implementation("io.ktor:ktor-client-cio:3.0.3")
     implementation("io.ktor:ktor-client-content-negotiation:3.0.3")
     // Listen Together speaks over a WebSocket; the Discord gateway already uses the same engine.
