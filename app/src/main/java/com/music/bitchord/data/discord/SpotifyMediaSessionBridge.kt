@@ -24,16 +24,20 @@ object SpotifyMediaSessionBridge {
 
     /** Resolve the current track to a shareable Spotify HTTPS URL. */
     suspend fun resolveTrackUrl(title: String, artist: String): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanTitle = title.trim()
-            val cleanArtist = artist.trim()
-            if (cleanTitle.isBlank() || cleanArtist.isBlank()) return@runCatching null
-            val key = "$cleanTitle|$cleanArtist"
-            val uri = trackUris[key] ?: searchTrack(accessToken(), cleanTitle, cleanArtist)
+        val cleanTitle = title.trim()
+        val cleanArtist = artist.trim()
+        if (cleanTitle.isBlank() || cleanArtist.isBlank()) return@withContext null
+        val key = "$cleanTitle|$cleanArtist"
+        val uri = runCatching {
+            trackUris[key] ?: searchTrack(accessToken(), cleanTitle, cleanArtist)
                 ?.also { if (trackUris.size > 500) trackUris.clear(); trackUris[key] = it }
-                ?: return@runCatching null
-            "https://open.spotify.com/track/${uri.removePrefix("spotify:track:")}"
         }.getOrNull()
+        if (!uri.isNullOrBlank()) {
+            "https://open.spotify.com/track/${uri.removePrefix("spotify:track:")}"
+        } else {
+            val query = URLEncoder.encode("$cleanTitle $cleanArtist", Charsets.UTF_8.name())
+            "https://open.spotify.com/search/$query"
+        }
     }
 
     suspend fun publishTrack(
