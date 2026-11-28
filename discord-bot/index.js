@@ -1,9 +1,7 @@
 const express = require("express");
 const crypto = require("node:crypto");
-const { Client, GatewayIntentBits, ActivityType } = require("discord.js");
 
 const PORT = Number(process.env.PORT || 10000);
-const BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
 const CLIENT_ID = process.env.DISCORD_CLIENT_ID || process.env.DISCORD_APPLICATION_ID || "1573592442916307075";
 const CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET;
 const SESSION_SECRET = process.env.DISCORD_SESSION_SECRET;
@@ -13,14 +11,6 @@ const DISCORD_REDIRECT_URI = process.env.DISCORD_REDIRECT_URI || `${PUBLIC_BASE_
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "16kb" }));
-
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
-let ready = false;
-// Discord exposes one gateway presence for the entire bot account. Keep a short
-// playback lease so one connected Zotify user cannot silently overwrite another.
-let activePresenceOwner = null;
-let activePresenceAt = 0;
-const PRESENCE_LEASE_MS = 90_000;
 
 // OAuth state/tickets are short-lived and single-use. The resulting session is
 // stateless HMAC-signed so a Render restart does not invalidate connected apps.
@@ -72,8 +62,8 @@ function prune(map) {
   for (const [key, value] of map) if (value.expiresAt <= now) map.delete(key);
 }
 
-app.get("/", (_req, res) => res.json({ service: "Zotify Discord Bot", ready }));
-app.get("/health", (_req, res) => res.status(ready ? 200 : 503).json({ ok: ready }));
+app.get("/", (_req, res) => res.json({ service: "Zotify Discord OAuth broker", ready: true, presence: "client-side" }));
+app.get("/health", (_req, res) => res.json({ ok: Boolean(CLIENT_ID && CLIENT_SECRET && SESSION_SECRET) }));
 
 // Start the official Discord OAuth authorization-code flow. The custom app
 // redirect is never sent to Discord; Discord redirects only to our HTTPS URL.
@@ -209,81 +199,7 @@ app.post("/auth/discord/refresh", async (req, res) => {
   }
 });
 
-app.post("/presence", requireSession, (req, res) => {
-  if (!ready || !client.user) return res.status(503).json({ error: "bot_not_ready" });
-  const body = req.body || {};
-  const title = clean(body.title, 90);
-  const artist = clean(body.artist, 70);
-  if (!title) return res.status(400).json({ error: "title_required" });
-
-  const userId = req.discordSession.sub;
-  const now = Date.now();
-  if (activePresenceOwner && activePresenceOwner !== userId && now - activePresenceAt < PRESENCE_LEASE_MS) {
-    return res.status(409).json({ error: "bot_presence_in_use", message: "The shared Zotify bot profile is currently showing another connected listener.", scope: "shared_bot_account", retry_after_ms: Math.max(0, PRESENCE_LEASE_MS - (now - activePresenceAt)) });
-  }
-  const paused = body.paused === true;
-  const spotifySpoof = body.spotifySpoof === true;
-  const activityName = spotifySpoof ? "Spotify" : (clean(body.activityName, 64) || "Zotify Music");
-  const activityTypeMap = {
-    listening: ActivityType.Listening,
-    playing: ActivityType.Playing,
-    watching: ActivityType.Watching,
-    competing: ActivityType.Competing,
-  };
-  const activityType = spotifySpoof
-    ? ActivityType.Listening
-    : (activityTypeMap[clean(body.activityType, 20).toLowerCase()] ?? ActivityType.Listening);
-  const details = clean(body.details, 128) || (body.useDetails === false ? artist : title);
-  const state = clean(body.state, 128) || (body.useDetails === false ? title : artist);
-  const positionMs = Number.isFinite(Number(body.positionMs)) ? Math.max(0, Number(body.positionMs)) : 0;
-  const durationMs = Number.isFinite(Number(body.durationMs)) ? Math.max(0, Number(body.durationMs)) : 0;
-  const activity = { name: activityName, type: activityType, details, state };
-  if (!paused && durationMs > 0) {
-    const start = Date.now() - positionMs;
-    activity.timestamps = { start, end: start + durationMs };
-  }
-  client.user.setPresence({
-    status: paused ? "idle" : (["online", "idle", "dnd"].includes(body.status) ? body.status : "online"),
-    activities: [activity],
-  });
-  activePresenceOwner = userId;
-  activePresenceAt = now;
-  return res.json({
-    ok: true,
-    account: req.discordSession.username,
-    activity: { name: activityName, details, state, type: activityType },
-    scope: "shared_bot_account",
-    note: "This activity appears on the Zotify bot profile and is shared by all connected listeners. Discord does not let a bot set a user's personal Rich Presence.",
-  });
-});
-
-app.post("/clear", requireSession, (req, res) => {
-  if (!ready || !client.user) return res.status(503).json({ error: "bot_not_ready" });
-  if (activePresenceOwner !== req.discordSession.sub) {
-    return res.json({ ok: true, cleared: false, reason: "not_current_presence_owner" });
-  }
-  client.user.setPresence({ status: "online", activities: [] });
-  activePresenceOwner = null;
-  activePresenceAt = 0;
-  return res.json({ ok: true, cleared: true });
-});
-
-app.listen(PORT, "0.0.0.0", () => console.log(`HTTP server listening on ${PORT}`));
+app.listen(PORT, "0.0.0.0", () => console.log(`Discord OAuth broker listening on ${PORT}`));
 if (!CLIENT_ID || !CLIENT_SECRET || !SESSION_SECRET) {
   console.warn("Discord OAuth requires DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET and DISCORD_SESSION_SECRET.");
 }
-client.once("ready", () => {
-  ready = true;
-  console.log(`Discord bot logged in as ${client.user.tag}`);
-});
-client.on("error", error => console.error("Discord client error:", error));
-if (BOT_TOKEN) {
-  client.login(BOT_TOKEN).catch(error => console.error("Discord login failed:", error));
-} else {
-  console.warn("DISCORD_BOT_TOKEN is not set yet. Add it in the Render dashboard to connect the bot.");
-}
-process.on("SIGTERM", () => {
-  ready = false;
-  client.destroy();
-  process.exit(0);
-});

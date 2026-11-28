@@ -354,7 +354,7 @@ fun DiscordScreen(
                     SettingsRow(
                         icon = Icons.Rounded.SmartButton,
                         title = "Button 1",
-                        subtitle = button1Text.ifBlank { "YouTube Music" },
+                        subtitle = button1Text.ifBlank { "Spotify" },
                         trailing = {
                             Switch(
                                 checked = button1Visible,
@@ -366,7 +366,7 @@ fun DiscordScreen(
                     SettingsRow(
                         icon = Icons.Rounded.Link,
                         title = "Button 1 URL",
-                        subtitle = button1Url.ifBlank { "YouTube Music track/search (automatic)" },
+                        subtitle = button1Url.ifBlank { "Spotify track link (automatic)" },
                         enabled = button1Visible,
                         onClick = { onOpenDialog(DiscordDialog.BUTTON_1_URL) },
                     )
@@ -586,7 +586,14 @@ private fun RichPresencePreview(
     val title = song?.title ?: stringResource(R.string.widget_preview_title)
     val artist = song?.artist ?: stringResource(R.string.widget_preview_artist)
     val details = customDetails.trim().ifBlank { if (useDetails) title else artist }
-    val state = customState.trim().ifBlank { if (useDetails) artist else title }
+    val requestedState = customState.trim().ifBlank { if (useDetails) artist else title }
+    val state = if (
+        title.isNotBlank() &&
+        details.contains(title, ignoreCase = true) &&
+        requestedState.contains(title, ignoreCase = true)
+    ) {
+        artist.takeIf { it.isNotBlank() && !details.contains(it, ignoreCase = true) }.orEmpty()
+    } else requestedState
 
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Text(
@@ -643,8 +650,8 @@ private fun RichPresencePreview(
         if (button1Visible || button2Visible) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (button1Visible) PresenceButton(button1Text.ifBlank { "YouTube Music" }, Modifier.weight(1f))
-                if (button2Visible) PresenceButton(button2Text.ifBlank { "Spotify" }, Modifier.weight(1f))
+                if (button1Visible) PresenceButton(button1Text.ifBlank { "Spotify" }, Modifier.weight(1f))
+                if (button2Visible) PresenceButton(button2Text.ifBlank { "YouTube Music" }, Modifier.weight(1f))
             }
         }
     }

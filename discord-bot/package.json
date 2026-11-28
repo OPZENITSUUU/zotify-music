@@ -1,8 +1,8 @@
 {
-  "name": "zotify-discord-bot",
-  "version": "1.0.0",
+  "name": "zotify-discord-oauth",
+  "version": "1.1.0",
   "private": true,
-  "description": "Official Discord bot bridge for Zotify Music playback presence",
+  "description": "OAuth callback and token-refresh broker for Zotify client-side Discord Rich Presence",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
@@ -11,7 +11,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "discord.js": "^14.19.3",
     "express": "^4.21.2"
   }
 }
