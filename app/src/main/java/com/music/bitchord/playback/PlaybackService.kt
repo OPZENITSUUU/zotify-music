@@ -7176,9 +7176,9 @@ class PlaybackService : MediaLibraryService() {
         discordUpdateJob?.cancel()
         discordPresenceUp = true
         discordUpdateJob = scope.launch(Dispatchers.IO) {
-            // Keep Discord's native Android Spotify integration in sync with
-            // Zotify playback. The user's normal/custom RPC remains independent.
-            val spotifyTrackId = if (AppSettings.discordSpotifySpoof.value) {
+            if (AppSettings.discordSpotifySpoof.value) {
+                // Native Spotify presence is driven by Spotify-compatible Android
+                // broadcasts. Do not overlay it with a second Gateway activity.
                 SpotifyMediaSessionBridge.publishTrack(
                     context = applicationContext,
                     title = song.title,
@@ -7186,31 +7186,34 @@ class PlaybackService : MediaLibraryService() {
                     positionMs = positionMs,
                     playing = isPlaying,
                 )
-            } else null
-            rpc.updateSong(
-                song = song,
-                currentPlaybackTimeMillis = positionMs,
-                durationMillis = durationMs,
-                playbackSpeed = speed,
-                useDetails = AppSettings.discordUseDetails.value,
-                status = AppSettings.discordStatus.value,
-                activityType = AppSettings.discordActivityType.value,
-                activityName = AppSettings.discordActivityName.value,
-                audioQuality = audioQuality,
-                spotifySpoof = AppSettings.discordSpotifySpoof.value,
-                spotifyTrackId = spotifyTrackId,
-                artworkUrl = song.artworkAt(512),
-                button1Text = AppSettings.discordButton1Text.value,
-                button1Visible = AppSettings.discordButton1Visible.value,
-                button2Text = AppSettings.discordButton2Text.value,
-                button2Visible = AppSettings.discordButton2Visible.value,
-                customDetails = AppSettings.discordCustomDetails.value,
-                customState = AppSettings.discordCustomState.value,
-                largeImageText = AppSettings.discordLargeImageText.value,
-                button1Url = AppSettings.discordButton1Url.value,
-                button2Url = AppSettings.discordButton2Url.value,
-            ).onFailure {
-                TrackLog.d("BitChord", "Discord presence failed: ${it.message}", about = song.videoId)
+                runCatching { rpc.close() }
+            } else {
+                // Button 1 defaults to a direct Spotify link for this exact track.
+                // Explicitly configured labels and URLs always take precedence.
+                val spotifyTrackUrl = SpotifyMediaSessionBridge.resolveTrackUrl(song.title, song.artist)
+                rpc.updateSong(
+                    song = song,
+                    currentPlaybackTimeMillis = positionMs,
+                    durationMillis = durationMs,
+                    playbackSpeed = speed,
+                    useDetails = AppSettings.discordUseDetails.value,
+                    status = AppSettings.discordStatus.value,
+                    activityType = AppSettings.discordActivityType.value,
+                    activityName = AppSettings.discordActivityName.value,
+                    audioQuality = audioQuality,
+                    artworkUrl = song.artworkAt(512),
+                    button1Text = AppSettings.discordButton1Text.value.ifBlank { "Spotify" },
+                    button1Visible = AppSettings.discordButton1Visible.value,
+                    button2Text = AppSettings.discordButton2Text.value,
+                    button2Visible = AppSettings.discordButton2Visible.value,
+                    customDetails = AppSettings.discordCustomDetails.value,
+                    customState = AppSettings.discordCustomState.value,
+                    largeImageText = AppSettings.discordLargeImageText.value,
+                    button1Url = AppSettings.discordButton1Url.value.ifBlank { spotifyTrackUrl.orEmpty() },
+                    button2Url = AppSettings.discordButton2Url.value,
+                ).onFailure {
+                    TrackLog.d("BitChord", "Discord presence failed: ${it.message}", about = song.videoId)
+                }
             }
         }
     }
