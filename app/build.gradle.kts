@@ -283,7 +283,7 @@ dependencies {
     // Persistent, battery-aware background checks for verified app updates.
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     // ---- Compose (Material 3) ----
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
     // Pinned above the BOM's 1.7.6: [IosOverscroll] uses OverscrollFactory,
     // which that version doesn't have. Newer foundation alongside the BOM's
