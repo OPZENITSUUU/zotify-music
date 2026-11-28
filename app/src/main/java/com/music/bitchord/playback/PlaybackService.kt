@@ -7178,7 +7178,7 @@ class PlaybackService : MediaLibraryService() {
         discordUpdateJob = scope.launch(Dispatchers.IO) {
             // Keep Discord's native Android Spotify integration in sync with
             // Zotify playback. The user's normal/custom RPC remains independent.
-            if (AppSettings.discordSpotifySpoof.value) {
+            val spotifyTrackId = if (AppSettings.discordSpotifySpoof.value) {
                 SpotifyMediaSessionBridge.publishTrack(
                     context = applicationContext,
                     title = song.title,
@@ -7186,7 +7186,7 @@ class PlaybackService : MediaLibraryService() {
                     positionMs = positionMs,
                     playing = isPlaying,
                 )
-            }
+            } else null
             rpc.updateSong(
                 song = song,
                 currentPlaybackTimeMillis = positionMs,
@@ -7198,6 +7198,7 @@ class PlaybackService : MediaLibraryService() {
                 activityName = AppSettings.discordActivityName.value,
                 audioQuality = audioQuality,
                 spotifySpoof = AppSettings.discordSpotifySpoof.value,
+                spotifyTrackId = spotifyTrackId,
                 artworkUrl = song.artworkAt(512),
                 button1Text = AppSettings.discordButton1Text.value,
                 button1Visible = AppSettings.discordButton1Visible.value,

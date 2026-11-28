@@ -28,15 +28,15 @@ object SpotifyMediaSessionBridge {
         artist: String,
         positionMs: Long,
         playing: Boolean,
-    ) = withContext(Dispatchers.IO) {
+    ): String? = withContext(Dispatchers.IO) {
         runCatching {
             val cleanTitle = title.trim()
             val cleanArtist = artist.trim()
-            if (cleanTitle.isBlank() || cleanArtist.isBlank()) return@runCatching
+            if (cleanTitle.isBlank() || cleanArtist.isBlank()) return@runCatching null
             val key = "$cleanTitle|$cleanArtist"
             val uri = trackUris[key] ?: searchTrack(accessToken(), cleanTitle, cleanArtist)
                 ?.also { if (trackUris.size > 500) trackUris.clear(); trackUris[key] = it }
-                ?: return@runCatching
+                ?: return@runCatching null
 
             context.sendBroadcast(Intent(ACTION_METADATA).apply {
                 putExtra("id", uri)
@@ -45,7 +45,8 @@ object SpotifyMediaSessionBridge {
                 putExtra("timeSent", System.currentTimeMillis())
             })
             publishPlaybackState(context, playing, positionMs)
-        }
+            uri.removePrefix("spotify:track:").takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     fun publishPlaybackState(context: Context, playing: Boolean, positionMs: Long) {
