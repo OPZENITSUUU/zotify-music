@@ -40,8 +40,12 @@ jobs:
           FORCE_PUSHED_TAG: ${{ github.event.forced }}
         run: |
           set -euo pipefail
-          if [[ "$RELEASE_TAG" != "${GITHUB_REF_NAME}" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$RELEASE_TAG" != "${GITHUB_REF_NAME}" ]]; then
             echo "::error::The release tag must match the ref selected for this workflow run."
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$(git rev-list -n 1 "$RELEASE_TAG")" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::The manually selected release tag does not match the checked-out commit."
             exit 1
           fi
           if [[ "$FORCE_PUSHED_TAG" == "true" ]]; then
