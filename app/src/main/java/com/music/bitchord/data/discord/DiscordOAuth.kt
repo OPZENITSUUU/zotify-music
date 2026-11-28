@@ -26,7 +26,7 @@ import java.security.SecureRandom
  */
 object DiscordOAuth {
     private const val REDIRECT_URI = "zotify://discord/oauth/callback"
-    private const val START_URL = "/auth/discord"
+    private const val AUTHORIZE_URL = "/auth/discord/authorize"
 
     fun start(context: Context) {
         val random = ByteArray(32).also(SecureRandom()::nextBytes)
@@ -36,20 +36,38 @@ object DiscordOAuth {
         )
         AppSettings.setPendingDiscordOAuthVerifier(verifier)
 
-        val uri = Uri.parse(DiscordRPC.BASE_URL + START_URL).buildUpon()
-            .appendQueryParameter("redirect_uri", REDIRECT_URI)
-            .appendQueryParameter("code_challenge", challenge)
-            .appendQueryParameter("code_challenge_method", "S256")
-            .build()
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        } catch (failure: Exception) {
-            AppSettings.setPendingDiscordOAuthVerifier(null)
-            Toast.makeText(
-                context,
-                "Couldn't open a browser for Discord authorization",
-                Toast.LENGTH_LONG,
-            ).show()
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                val authorizeUrl = withContext(Dispatchers.IO) {
+                    val uri = Uri.parse(DiscordRPC.BASE_URL + AUTHORIZE_URL).buildUpon()
+                        .appendQueryParameter("redirect_uri", REDIRECT_URI)
+                        .appendQueryParameter("code_challenge", challenge)
+                        .appendQueryParameter("code_challenge_method", "S256")
+                        .build()
+                    val connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10_000
+                        readTimeout = 10_000
+                    }
+                    try {
+                        val code = connection.responseCode
+                        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        if (code !in 200..299) error("Discord authorization setup failed (HTTP $code)")
+                        JSONObject(body).getString("authorize_url")
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+                // Open Discord itself, not a Render-hosted redirect page.
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authorizeUrl)))
+            } catch (failure: Exception) {
+                AppSettings.setPendingDiscordOAuthVerifier(null)
+                Toast.makeText(
+                    context,
+                    failure.message?.take(120) ?: "Couldn't open Discord authorization",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
         }
     }
 

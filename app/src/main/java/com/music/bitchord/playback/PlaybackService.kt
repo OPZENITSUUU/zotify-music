@@ -7169,7 +7169,6 @@ class PlaybackService : MediaLibraryService() {
         // The setting is what the track plays at for all but the handoff, so
         // it is both the honest tag and the right divisor for the countdown.
         val speed = AppSettings.playbackSpeed.value
-        val isPlaying = exoPlayer.isPlaying
         val audioQuality = discordAudioQualityLine(NerdStats.current.value)
             .takeIf { AppSettings.discordShowAudioQuality.value }
 
@@ -7177,16 +7176,34 @@ class PlaybackService : MediaLibraryService() {
         discordPresenceUp = true
         discordUpdateJob = scope.launch(Dispatchers.IO) {
             if (AppSettings.discordSpotifySpoof.value) {
-                // Native Spotify presence is driven by Spotify-compatible Android
-                // broadcasts. Do not overlay it with a second Gateway activity.
-                SpotifyMediaSessionBridge.publishTrack(
-                    context = applicationContext,
-                    title = song.title,
-                    artist = song.artist,
-                    positionMs = positionMs,
-                    playing = isPlaying,
-                )
-                runCatching { rpc.close() }
+                // Publish a Spotify-style personal activity through the user's
+                // authorized Social Layer session so it can include real buttons.
+                // The native media-broadcast route cannot attach a per-track URL button.
+                val spotifyTrackUrl = SpotifyMediaSessionBridge.resolveTrackUrl(song.title, song.artist)
+                val spotifyTrackId = spotifyTrackUrl
+                    ?.substringAfter("/track/", "")
+                    ?.substringBefore('?')
+                    ?.takeIf { it.isNotBlank() && !it.contains('/') }
+                    ?.let { "spotify:track:$it" }
+                rpc.updateSong(
+                    song = song,
+                    currentPlaybackTimeMillis = positionMs,
+                    durationMillis = durationMs,
+                    playbackSpeed = speed,
+                    status = AppSettings.discordStatus.value,
+                    spotifySpoof = true,
+                    spotifyTrackId = spotifyTrackId,
+                    artworkUrl = song.artworkAt(512),
+                    button1Text = AppSettings.discordButton1Text.value.ifBlank { "Spotify" },
+                    button1Visible = AppSettings.discordButton1Visible.value,
+                    button2Text = AppSettings.discordButton2Text.value,
+                    button2Visible = AppSettings.discordButton2Visible.value,
+                    button1Url = AppSettings.discordButton1Url.value.ifBlank { spotifyTrackUrl.orEmpty() },
+                    button2Url = AppSettings.discordButton2Url.value,
+                    largeImageText = AppSettings.discordLargeImageText.value,
+                ).onFailure {
+                    TrackLog.d("BitChord", "Discord Spotify-style presence failed: ${it.message}", about = song.videoId)
+                }
             } else {
                 // Button 1 defaults to a direct Spotify link for this exact track.
                 // Explicitly configured labels and URLs always take precedence.
@@ -7228,9 +7245,6 @@ class PlaybackService : MediaLibraryService() {
         discordPresenceUp = false
         discordUpdateJob?.cancel()
         discordUpdateJob = scope.launch(Dispatchers.IO) {
-            if (AppSettings.discordSpotifySpoof.value) {
-                SpotifyMediaSessionBridge.publishPlaybackState(applicationContext, false, 0L)
-            }
             runCatching { rpc.close() }
         }
     }
