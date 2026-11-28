@@ -104,18 +104,18 @@ class DiscordRPC(
         val buttonLabels = JSONArray()
         val buttonUrls = JSONArray()
         if (button1Visible) {
-            buttonLabels.put(button1Text.trim().ifBlank { "YouTube Music" }.take(32))
-            val video = song.videoId.trim()
+            buttonLabels.put(button1Text.trim().ifBlank { "Spotify" }.take(32))
             val query = URLEncoder.encode("${song.title} ${song.artist}", Charsets.UTF_8.name())
             buttonUrls.put(button1Url.trim().takeIf { it.startsWith("https://", ignoreCase = true) }
-                ?: if (video.isNotBlank()) "https://music.youtube.com/watch?v=$video"
-                else "https://music.youtube.com/search?q=$query")
+                ?: "https://open.spotify.com/search/$query")
         }
         if (button2Visible) {
-            buttonLabels.put(button2Text.trim().ifBlank { "Spotify" }.take(32))
+            buttonLabels.put(button2Text.trim().ifBlank { "YouTube Music" }.take(32))
+            val video = song.videoId.trim()
             val query = URLEncoder.encode("${song.title} ${song.artist}", Charsets.UTF_8.name())
             buttonUrls.put(button2Url.trim().takeIf { it.startsWith("https://", ignoreCase = true) }
-                ?: "https://open.spotify.com/search/$query")
+                ?: if (video.isNotBlank()) "https://music.youtube.com/watch?v=$video"
+                else "https://music.youtube.com/search?q=$query")
         }
         if (buttonLabels.length() > 0) {
             activity.put("buttons", buttonLabels)
