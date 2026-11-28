@@ -67,16 +67,16 @@ app.get("/health", (_req, res) => res.json({ ok: Boolean(CLIENT_ID && CLIENT_SEC
 
 // Start the official Discord OAuth authorization-code flow. The custom app
 // redirect is never sent to Discord; Discord redirects only to our HTTPS URL.
-app.get("/auth/discord", (req, res) => {
+function createDiscordAuthorization(req, res, respondWithJson) {
   if (!CLIENT_ID || !CLIENT_SECRET || !SESSION_SECRET) {
-    return res.status(503).send("Discord OAuth is not configured on the service.");
+    return res.status(503).json({ error: "discord_oauth_not_configured" });
   }
   const appRedirect = req.query.redirect_uri;
   const challenge = req.query.code_challenge;
   if (appRedirect !== "zotify://discord/oauth/callback" ||
       typeof challenge !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge) ||
       req.query.code_challenge_method !== "S256") {
-    return res.status(400).send("Invalid Zotify authorization request.");
+    return res.status(400).json({ error: "invalid_authorization_request" });
   }
   prune(oauthStates);
   const state = randomToken(24);
@@ -91,8 +91,15 @@ app.get("/auth/discord", (req, res) => {
   authorize.searchParams.set("redirect_uri", DISCORD_REDIRECT_URI);
   authorize.searchParams.set("scope", "openid identify sdk.social_layer_presence");
   authorize.searchParams.set("state", state);
-  res.redirect(302, authorize.toString());
-});
+  if (respondWithJson) return res.json({ authorize_url: authorize.toString() });
+  return res.redirect(302, authorize.toString());
+}
+
+// The Android client fetches this JSON endpoint, then opens Discord directly.
+// Render remains only the HTTPS callback/token-exchange endpoint; it is never
+// shown as an intermediate browser page during authorization.
+app.get("/auth/discord/authorize", (req, res) => createDiscordAuthorization(req, res, true));
+app.get("/auth/discord", (req, res) => createDiscordAuthorization(req, res, false));
 
 app.get("/auth/discord/callback", async (req, res) => {
   prune(oauthStates);

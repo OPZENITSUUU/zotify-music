@@ -85,7 +85,7 @@ class DiscordRPC(
         val activity = JSONObject()
             .put("name", name)
             .put("type", if (spotifySpoof) 2 else type)
-            .put("details", if (spotifySpoof) song.title.take(128) else details)
+            .put("details", if (spotifySpoof) "🎧 ${song.title}".take(128) else details)
             .put("state", if (spotifySpoof) song.artist.take(128) else state)
         if (spotifySpoof) {
             // Spotify activities are app-less; attaching Zotify's application ID

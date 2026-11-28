@@ -25,7 +25,9 @@ No bot token is used or required.
 
 ## OAuth endpoints
 
-- GET /auth/discord: starts Discord OAuth with PKCE and requests openid identify sdk.social_layer_presence.
+- GET /auth/discord/authorize: returns a one-time Discord authorize URL; Android opens Discord directly, while the service only handles the HTTPS callback and token exchange.
+- GET /auth/discord: legacy browser redirect for older clients.
+- The flow requests openid identify sdk.social_layer_presence with PKCE.
 - GET /auth/discord/callback: handles Discord's HTTPS callback and redirects a short-lived, PKCE-bound ticket to the Android app.
 - POST /auth/discord/exchange: exchanges that ticket plus the app-held verifier for Discord access/refresh tokens and the user's profile.
 - POST /auth/discord/refresh: rotates Discord OAuth tokens.
