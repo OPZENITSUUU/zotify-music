@@ -57,8 +57,17 @@ class DiscordRPC(
             "${song.title} [${"%.2f".format(Locale.ROOT, playbackSpeed)}x]"
         } else song.title
         val details = customDetails.trim().ifBlank { if (useDetails) title else song.artist }.take(128)
+        val requestedState = customState.trim().ifBlank { if (useDetails) song.artist else title }.take(96)
+        // If both rows repeat the track title, show the artist in the second row.
+        val stateText = if (
+            title.isNotBlank() &&
+            details.contains(title, ignoreCase = true) &&
+            requestedState.contains(title, ignoreCase = true)
+        ) {
+            song.artist.takeIf { it.isNotBlank() && !details.contains(it, ignoreCase = true) }.orEmpty()
+        } else requestedState
         val state = buildString {
-            append(customState.trim().ifBlank { if (useDetails) song.artist else title }.take(96))
+            append(stateText)
             audioQuality?.takeIf { it.isNotBlank() }?.let { append(" · "); append(it) }
         }.take(128)
         val kind = if (spotifySpoof) "listening" else activityType
