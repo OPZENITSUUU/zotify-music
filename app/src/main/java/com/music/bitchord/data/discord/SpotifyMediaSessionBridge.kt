@@ -22,6 +22,20 @@ object SpotifyMediaSessionBridge {
     @Volatile private var token: String? = null
     @Volatile private var tokenExpiresAt = 0L
 
+    /** Resolve the current track to a shareable Spotify HTTPS URL. */
+    suspend fun resolveTrackUrl(title: String, artist: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTitle = title.trim()
+            val cleanArtist = artist.trim()
+            if (cleanTitle.isBlank() || cleanArtist.isBlank()) return@runCatching null
+            val key = "$cleanTitle|$cleanArtist"
+            val uri = trackUris[key] ?: searchTrack(accessToken(), cleanTitle, cleanArtist)
+                ?.also { if (trackUris.size > 500) trackUris.clear(); trackUris[key] = it }
+                ?: return@runCatching null
+            "https://open.spotify.com/track/${uri.removePrefix("spotify:track:")}"
+        }.getOrNull()
+    }
+
     suspend fun publishTrack(
         context: Context,
         title: String,
