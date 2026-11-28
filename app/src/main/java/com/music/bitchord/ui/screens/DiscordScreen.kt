@@ -586,7 +586,14 @@ private fun RichPresencePreview(
     val title = song?.title ?: stringResource(R.string.widget_preview_title)
     val artist = song?.artist ?: stringResource(R.string.widget_preview_artist)
     val details = customDetails.trim().ifBlank { if (useDetails) title else artist }
-    val state = customState.trim().ifBlank { if (useDetails) artist else title }
+    val requestedState = customState.trim().ifBlank { if (useDetails) artist else title }
+    val state = if (
+        title.isNotBlank() &&
+        details.contains(title, ignoreCase = true) &&
+        requestedState.contains(title, ignoreCase = true)
+    ) {
+        artist.takeIf { it.isNotBlank() && !details.contains(it, ignoreCase = true) }.orEmpty()
+    } else requestedState
 
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Text(
