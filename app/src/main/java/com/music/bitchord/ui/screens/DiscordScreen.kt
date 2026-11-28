@@ -845,7 +845,7 @@ fun DiscordDialogHost(
             TextValueAlert(
                 hazeState = hazeState,
                 title = "Button 1 destination",
-                message = "Use an HTTPS link. Leave blank for the current YouTube Music track.",
+                message = "Use an HTTPS link. Leave blank to link the current track on Spotify automatically.",
                 placeholder = "https://…",
                 value = input,
                 onValueChange = { input = it },
@@ -875,8 +875,8 @@ fun DiscordDialogHost(
             TextValueAlert(
                 hazeState = hazeState,
                 title = "Button 1 label",
-                message = "This button opens the current track in YouTube Music.",
-                placeholder = "YouTube Music",
+                message = "This button opens the current track on Spotify by default. You can change the label.",
+                placeholder = "Spotify",
                 value = input,
                 onValueChange = { input = it },
                 onSave = {
