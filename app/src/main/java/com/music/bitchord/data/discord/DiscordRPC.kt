@@ -41,6 +41,7 @@ class DiscordRPC(
         audioQuality: String? = null,
         paused: Boolean = false,
         spotifySpoof: Boolean = false,
+        spotifyTrackId: String? = null,
         artworkUrl: String? = null,
         button1Text: String = "",
         button1Visible: Boolean = true,
@@ -75,9 +76,16 @@ class DiscordRPC(
         val activity = JSONObject()
             .put("name", name)
             .put("type", if (spotifySpoof) 2 else type)
-            .put("application_id", APPLICATION_ID)
-            .put("details", details)
-            .put("state", state)
+            .put("details", if (spotifySpoof) song.title.take(128) else details)
+            .put("state", if (spotifySpoof) song.artist.take(128) else state)
+        if (spotifySpoof) {
+            // Spotify activities are app-less; attaching Zotify's application ID
+            // makes Discord render "Listening to Zotify Music" instead.
+            spotifyTrackId?.takeIf { it.isNotBlank() }?.let { activity.put("sync_id", it) }
+            activity.put("status_display_type", 0)
+        } else {
+            activity.put("application_id", APPLICATION_ID)
+        }
         val registeredArtwork = artworkUrl?.takeIf { it.startsWith("https://") }?.let { registerExternalAsset(it) }
         if (!registeredArtwork.isNullOrBlank()) {
             activity.put("assets", JSONObject()
