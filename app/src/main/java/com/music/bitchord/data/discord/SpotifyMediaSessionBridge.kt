@@ -19,6 +19,9 @@ object SpotifyMediaSessionBridge {
     private const val TOKEN_URL = "https://open.spotify.com/get_access_token"
     private const val SEARCH_URL = "https://api.spotify.com/v1/search"
     private val trackUris = ConcurrentHashMap<String, String>()
+    private val metadataLock = Any()
+    @Volatile private var lastMetadataKey: String? = null
+    @Volatile private var lastMetadataAtMs = 0L
     @Volatile private var token: String? = null
     @Volatile private var tokenExpiresAt = 0L
 
@@ -56,12 +59,27 @@ object SpotifyMediaSessionBridge {
                 ?.also { if (trackUris.size > 500) trackUris.clear(); trackUris[key] = it }
                 ?: return@runCatching null
 
-            context.sendBroadcast(Intent(ACTION_METADATA).apply {
-                putExtra("id", uri)
-                putExtra("track", cleanTitle)
-                putExtra("artist", cleanArtist)
-                putExtra("timeSent", System.currentTimeMillis())
-            })
+            // Player callbacks can report the same transition more than once.
+            // Keep metadata broadcasts edge-triggered while still forwarding every
+            // playback-position/state update (including seeks and resume).
+            val now = System.currentTimeMillis()
+            val shouldPublishMetadata = synchronized(metadataLock) {
+                if (lastMetadataKey == key && now - lastMetadataAtMs < METADATA_DEDUPE_WINDOW_MS) {
+                    false
+                } else {
+                    lastMetadataKey = key
+                    lastMetadataAtMs = now
+                    true
+                }
+            }
+            if (shouldPublishMetadata) {
+                context.sendBroadcast(Intent(ACTION_METADATA).apply {
+                    putExtra("id", uri)
+                    putExtra("track", cleanTitle)
+                    putExtra("artist", cleanArtist)
+                    putExtra("timeSent", now)
+                })
+            }
             publishPlaybackState(context, playing, positionMs)
             uri.removePrefix("spotify:track:").takeIf { it.isNotBlank() }
         }.getOrNull()
@@ -114,6 +132,7 @@ object SpotifyMediaSessionBridge {
         }
     }
 
+    private const val METADATA_DEDUPE_WINDOW_MS = 5_000L
     private const val ACTION_METADATA = "com.spotify.music.metadatachanged"
     private const val ACTION_PLAYBACK = "com.spotify.music.playbackstatechanged"
 }
