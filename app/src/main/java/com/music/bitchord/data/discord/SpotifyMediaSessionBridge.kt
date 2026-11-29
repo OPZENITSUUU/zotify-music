@@ -132,7 +132,7 @@ object SpotifyMediaSessionBridge {
         }
     }
 
-    private const val METADATA_DEDUPE_WINDOW_MS = 30_000L
+    private const val METADATA_DEDUPE_WINDOW_MS = 5_000L
     private const val ACTION_METADATA = "com.spotify.music.metadatachanged"
     private const val ACTION_PLAYBACK = "com.spotify.music.playbackstatechanged"
 }
