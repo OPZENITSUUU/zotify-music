@@ -14,7 +14,6 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
-import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -107,8 +106,8 @@ object DiscordOAuth {
         val parsed = runCatching { URI(value) }.getOrNull()
             ?: error("Discord returned an invalid authorization URL")
         require(
-            parsed.scheme.equals("https", ignoreCase = true) &&
-                parsed.host.equals("discord.com", ignoreCase = true) &&
+            parsed.scheme?.equals("https", ignoreCase = true) == true &&
+                parsed.host?.equals("discord.com", ignoreCase = true) == true &&
                 parsed.rawUserInfo == null &&
                 (parsed.port == -1 || parsed.port == 443) &&
                 parsed.path == "/oauth2/authorize"
