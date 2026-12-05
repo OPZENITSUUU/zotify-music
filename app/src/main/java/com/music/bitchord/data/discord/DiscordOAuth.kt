@@ -11,7 +11,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -27,6 +30,91 @@ import java.security.SecureRandom
 object DiscordOAuth {
     private const val REDIRECT_URI = "zotify://discord/oauth/callback"
     private const val AUTHORIZE_URL = "/auth/discord/authorize"
+    private const val LEGACY_AUTHORIZE_URL = "/auth/discord"
+    private const val BROKER_CONNECT_TIMEOUT_MS = 15_000
+    private const val BROKER_READ_TIMEOUT_MS = 90_000
+    private const val BROKER_EXCHANGE_TIMEOUT_MS = 45_000
+
+    private class BrokerHttpException(val statusCode: Int) :
+        IOException("Discord authorization setup failed (HTTP $statusCode)")
+
+    /**
+     * Newer brokers return JSON from /authorize. Older, already-deployed brokers
+     * expose the same PKCE flow at /auth/discord and respond with a 302 directly
+     * to Discord. Supporting both avoids a hard 404 after an app update when the
+     * Render service has not yet rolled forward.
+     */
+    private fun fetchAuthorizeUrl(challenge: String): String {
+        try {
+            return requestJsonAuthorizeUrl(AUTHORIZE_URL, challenge)
+        } catch (failure: Exception) {
+            val shouldUseLegacyRoute = when (failure) {
+                is BrokerHttpException -> failure.statusCode == 404 || failure.statusCode == 405
+                is IOException -> true // includes a cold-start timeout; retry once via the stable route
+                else -> false
+            }
+            if (!shouldUseLegacyRoute) throw failure
+        }
+        return requestRedirectAuthorizeUrl(LEGACY_AUTHORIZE_URL, challenge)
+    }
+
+    private fun authorizationRequestUri(path: String, challenge: String): Uri =
+        Uri.parse(DiscordRPC.BASE_URL + path).buildUpon()
+            .appendQueryParameter("redirect_uri", REDIRECT_URI)
+            .appendQueryParameter("code_challenge", challenge)
+            .appendQueryParameter("code_challenge_method", "S256")
+            .build()
+
+    private fun requestJsonAuthorizeUrl(path: String, challenge: String): String {
+        val connection = openAuthorizationConnection(path, challenge)
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw BrokerHttpException(code)
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val authorizeUrl = JSONObject(body).optString("authorize_url")
+            return validateDiscordAuthorizeUrl(authorizeUrl)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun requestRedirectAuthorizeUrl(path: String, challenge: String): String {
+        val connection = openAuthorizationConnection(path, challenge)
+        try {
+            val code = connection.responseCode
+            val location = connection.getHeaderField("Location")
+            if (code in 300..399 && !location.isNullOrBlank()) {
+                return validateDiscordAuthorizeUrl(location)
+            }
+            throw BrokerHttpException(code)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openAuthorizationConnection(path: String, challenge: String): HttpURLConnection {
+        return (URL(authorizationRequestUri(path, challenge).toString()).openConnection() as HttpURLConnection).apply {
+            // Do not follow the broker's redirect here. Hand the Discord URL to
+            // Android so the user sees Discord, never an intermediate web page.
+            instanceFollowRedirects = false
+            connectTimeout = BROKER_CONNECT_TIMEOUT_MS
+            readTimeout = BROKER_READ_TIMEOUT_MS
+            setRequestProperty("Accept", "application/json")
+        }
+    }
+
+    private fun validateDiscordAuthorizeUrl(value: String): String {
+        val parsed = runCatching { URI(value) }.getOrNull()
+            ?: error("Discord returned an invalid authorization URL")
+        require(
+            parsed.scheme.equals("https", ignoreCase = true) &&
+                parsed.host.equals("discord.com", ignoreCase = true) &&
+                parsed.rawUserInfo == null &&
+                (parsed.port == -1 || parsed.port == 443) &&
+                parsed.path == "/oauth2/authorize"
+        ) { "Discord returned an invalid authorization URL" }
+        return parsed.toASCIIString()
+    }
 
     fun start(context: Context) {
         val random = ByteArray(32).also(SecureRandom()::nextBytes)
@@ -39,24 +127,7 @@ object DiscordOAuth {
         CoroutineScope(Dispatchers.Main).launch {
             try {
                 val authorizeUrl = withContext(Dispatchers.IO) {
-                    val uri = Uri.parse(DiscordRPC.BASE_URL + AUTHORIZE_URL).buildUpon()
-                        .appendQueryParameter("redirect_uri", REDIRECT_URI)
-                        .appendQueryParameter("code_challenge", challenge)
-                        .appendQueryParameter("code_challenge_method", "S256")
-                        .build()
-                    val connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10_000
-                        readTimeout = 10_000
-                    }
-                    try {
-                        val code = connection.responseCode
-                        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        if (code !in 200..299) error("Discord authorization setup failed (HTTP $code)")
-                        JSONObject(body).getString("authorize_url")
-                    } finally {
-                        connection.disconnect()
-                    }
+                    fetchAuthorizeUrl(challenge)
                 }
                 // Open Discord itself, not a Render-hosted redirect page.
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authorizeUrl)))
@@ -111,8 +182,8 @@ object DiscordOAuth {
                 val connection = (URL(DiscordRPC.BASE_URL + "/auth/discord/exchange")
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 10_000
-                    readTimeout = 10_000
+                    connectTimeout = BROKER_CONNECT_TIMEOUT_MS
+                    readTimeout = BROKER_EXCHANGE_TIMEOUT_MS
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 }
