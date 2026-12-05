@@ -27,6 +27,9 @@ import java.security.SecureRandom
 object DiscordOAuth {
     private const val REDIRECT_URI = "zotify://discord/oauth/callback"
     private const val START_URL = "/auth/discord"
+    // Used only for token refresh; browser OAuth launch remains redirect-based.
+    private const val BROKER_CONNECT_TIMEOUT_MS = 15_000
+    private const val BROKER_EXCHANGE_TIMEOUT_MS = 45_000
 
     fun start(context: Context) {
         val random = ByteArray(32).also(SecureRandom()::nextBytes)
