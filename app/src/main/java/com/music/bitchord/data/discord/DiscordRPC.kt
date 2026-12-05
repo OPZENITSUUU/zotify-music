@@ -244,8 +244,8 @@ class DiscordRPC(
         check(refreshToken.isNotBlank()) { "Discord session expired. Reconnect Discord." }
         val connection = (URL(BASE_URL + "/auth/discord/refresh").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 10_000
-            readTimeout = 10_000
+            connectTimeout = 15_000
+            readTimeout = 90_000 // Render's free service may need a cold start before the token refresh can run.
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
