@@ -4,7 +4,6 @@ const crypto = require("node:crypto");
 const PORT = Number(process.env.PORT || 10000);
 const CLIENT_ID = process.env.DISCORD_CLIENT_ID || process.env.DISCORD_APPLICATION_ID || "1573592442916307075";
 const CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET;
-const SESSION_SECRET = process.env.DISCORD_SESSION_SECRET;
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "https://zotify-discord-bot.onrender.com").replace(/\/$/, "");
 const DISCORD_REDIRECT_URI = process.env.DISCORD_REDIRECT_URI || `${PUBLIC_BASE_URL}/auth/discord/callback`;
 
@@ -12,8 +11,7 @@ const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "16kb" }));
 
-// OAuth state/tickets are short-lived and single-use. The resulting session is
-// stateless HMAC-signed so a Render restart does not invalidate connected apps.
+// OAuth state and one-time PKCE tickets are short-lived and single-use.
 const oauthStates = new Map();
 const oauthTickets = new Map();
 
@@ -23,60 +21,28 @@ function randomToken(bytes = 32) {
 function sha256Base64Url(value) {
   return crypto.createHash("sha256").update(value, "ascii").digest("base64url");
 }
-function signSession(user) {
-  const payload = Buffer.from(JSON.stringify({
-    sub: user.id,
-    username: user.username,
-    global_name: user.global_name || user.username,
-    exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30,
-  })).toString("base64url");
-  const signature = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
-  return `${payload}.${signature}`;
-}
-function verifySession(token) {
-  if (!SESSION_SECRET || typeof token !== "string") return null;
-  const [payload, signature, extra] = token.split(".");
-  if (!payload || !signature || extra) return null;
-  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest();
-  let supplied;
-  try { supplied = Buffer.from(signature, "base64url"); } catch { return null; }
-  if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) return null;
-  try {
-    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (!data.sub || !data.exp || data.exp <= Math.floor(Date.now() / 1000)) return null;
-    return data;
-  } catch { return null; }
-}
-function requireSession(req, res, next) {
-  const token = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  const session = verifySession(token);
-  if (!session) return res.status(401).json({ error: "invalid_or_expired_session" });
-  req.discordSession = session;
-  next();
-}
-function clean(value, max) {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
-}
 function prune(map) {
   const now = Date.now();
   for (const [key, value] of map) if (value.expiresAt <= now) map.delete(key);
 }
 
 app.get("/", (_req, res) => res.json({ service: "Zotify Discord OAuth broker", ready: true, presence: "client-side" }));
-app.get("/health", (_req, res) => res.json({ ok: Boolean(CLIENT_ID && CLIENT_SECRET && SESSION_SECRET) }));
+app.get("/health", (_req, res) => res.json({ ok: Boolean(CLIENT_ID && CLIENT_SECRET) }));
 
 // Start the official Discord OAuth authorization-code flow. The custom app
 // redirect is never sent to Discord; Discord redirects only to our HTTPS URL.
-function createDiscordAuthorization(req, res, respondWithJson) {
-  if (!CLIENT_ID || !CLIENT_SECRET || !SESSION_SECRET) {
-    return res.status(503).json({ error: "discord_oauth_not_configured" });
+// Open the original browser-based OAuth flow. The broker redirects directly
+// to Discord; the app handles the PKCE callback and token exchange.
+app.get("/auth/discord", (req, res) => {
+  if (!CLIENT_ID || !CLIENT_SECRET) {
+    return res.status(503).send("Discord OAuth is not configured on the service.");
   }
   const appRedirect = req.query.redirect_uri;
   const challenge = req.query.code_challenge;
   if (appRedirect !== "zotify://discord/oauth/callback" ||
       typeof challenge !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge) ||
       req.query.code_challenge_method !== "S256") {
-    return res.status(400).json({ error: "invalid_authorization_request" });
+    return res.status(400).send("Invalid Zotify authorization request.");
   }
   prune(oauthStates);
   const state = randomToken(24);
@@ -91,15 +57,8 @@ function createDiscordAuthorization(req, res, respondWithJson) {
   authorize.searchParams.set("redirect_uri", DISCORD_REDIRECT_URI);
   authorize.searchParams.set("scope", "openid identify sdk.social_layer_presence");
   authorize.searchParams.set("state", state);
-  if (respondWithJson) return res.json({ authorize_url: authorize.toString() });
   return res.redirect(302, authorize.toString());
-}
-
-// The Android client fetches this JSON endpoint, then opens Discord directly.
-// Render remains only the HTTPS callback/token-exchange endpoint; it is never
-// shown as an intermediate browser page during authorization.
-app.get("/auth/discord/authorize", (req, res) => createDiscordAuthorization(req, res, true));
-app.get("/auth/discord", (req, res) => createDiscordAuthorization(req, res, false));
+});
 
 app.get("/auth/discord/callback", async (req, res) => {
   prune(oauthStates);
@@ -207,6 +166,6 @@ app.post("/auth/discord/refresh", async (req, res) => {
 });
 
 app.listen(PORT, "0.0.0.0", () => console.log(`Discord OAuth broker listening on ${PORT}`));
-if (!CLIENT_ID || !CLIENT_SECRET || !SESSION_SECRET) {
-  console.warn("Discord OAuth requires DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET and DISCORD_SESSION_SECRET.");
+if (!CLIENT_ID || !CLIENT_SECRET) {
+  console.warn("Discord OAuth requires DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET.");
 }
