@@ -15,9 +15,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Looks at the repo's "latest release" on GitHub once per launch and says whether it is newer
- * than the running build. The installer is not run from here: the dialog opens the asset in the
- * browser, so the user installs it the way they installed the first one.
+ * Looks at the repo's "latest release" on GitHub once per launch and offers it only when that
+ * release contains an installer for the current platform. The installer is not run from here:
+ * the dialog opens the asset in the browser, so the user installs it the way they installed the
+ * first one.
  *
  * GitHub's "latest" skips pre-releases and drafts, so a `-beta` desktop build is only ever
  * nudged toward a published release.
@@ -27,8 +28,8 @@ internal object DesktopUpdateChecker {
     data class UpdateInfo(
         val version: String,
         val releaseUrl: String,
-        /** The installer for this platform, or null when the release has none. */
-        val downloadUrl: String?,
+        /** The installer for this platform. */
+        val downloadUrl: String,
         val notes: String?,
     )
 
@@ -57,10 +58,14 @@ internal object DesktopUpdateChecker {
         val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
         val latest = tag.removePrefix("v")
         if (!isNewer(latest, currentVersion)) return@runCatching null
+
+        // The repository's latest release may be an Android/TV-only release. Do not advertise it
+        // to desktop users unless it actually contains an installer for this platform.
+        val installer = installerUrl(release) ?: return@runCatching null
         UpdateInfo(
             version = latest,
             releaseUrl = url,
-            downloadUrl = installerUrl(release),
+            downloadUrl = installer,
             notes = release["body"]?.jsonPrimitive?.contentOrNull,
         )
     }.getOrNull()
