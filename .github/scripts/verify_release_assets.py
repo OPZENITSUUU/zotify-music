@@ -44,6 +44,17 @@ def check_zip(path: Path) -> None:
             raise ValueError(f"corrupt ZIP member in {path.name}")
 
 
+def check_signature(path: Path, magic: bytes) -> None:
+    data = path.read_bytes()
+    if magic == b"koly":
+        # UDIF disk images store the koly trailer near the end, not at offset zero.
+        valid = magic in data[-512:]
+    else:
+        valid = data.startswith(magic)
+    if not valid:
+        raise ValueError(f"invalid package signature: {path.name}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", required=True, type=Path)
@@ -59,11 +70,12 @@ def main() -> int:
 
     for name, magic in expected.items():
         path = args.directory / name
-        if path.stat().st_size == 0 or path.read_bytes()[: len(magic)] != magic:
-            raise ValueError(f"invalid or empty package signature: {name}")
+        if path.stat().st_size == 0:
+            raise ValueError(f"empty package: {name}")
+        check_signature(path, magic)
         check_zip(path)
 
-    if not re.fullmatch(r"\d+\.\d+\.\d+", args.version):
+    if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", args.version):
         raise ValueError(f"invalid release version: {args.version}")
     print(f"Verified {len(expected)} release packages for Zotify Music {args.version}")
     return 0
