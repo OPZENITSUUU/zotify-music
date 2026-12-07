@@ -1,11 +1,12 @@
 {
   "name": "zotify-discord-oauth",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "OAuth callback and token-refresh broker for Zotify client-side Discord Rich Presence",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test index.test.js"
   },
   "engines": {
     "node": ">=20"

@@ -25,12 +25,15 @@ No bot token is used or required.
 ## OAuth endpoints
 
 - GET /auth/discord: opens the original browser redirect flow and forwards the user to Discord OAuth.
+- GET /auth/discord/authorize: compatibility alias for the same browser flow, retained so older app builds do not receive a 404 during rollout.
 - The flow requests openid identify sdk.social_layer_presence with PKCE.
 - GET /auth/discord/callback: handles Discord's HTTPS callback and redirects a short-lived, PKCE-bound ticket to the Android app.
 - POST /auth/discord/exchange: exchanges that ticket plus the app-held verifier for Discord access/refresh tokens and the user's profile.
 - POST /auth/discord/refresh: rotates Discord OAuth tokens.
 
-The app stores access and refresh tokens in Android encrypted storage. Playback activity is sent directly from the app to Discord's Social Layer Gateway; the broker does not receive track titles or playback events.
+`GET /health` returns HTTP 200 only when the client ID and secret are configured. Its JSON includes the broker version and `presence: "client-side"`, which makes a stale or misconfigured deployment distinguishable from a healthy OAuth broker.
+
+The app stores access and refresh tokens in Android encrypted storage. Playback activity is sent directly from the app to Discord's Social Layer Gateway; the broker does not receive track titles or playback events. The Android client reuses the repository's shared gateway implementation, including heartbeat watchdogs, reconnect backoff, stale-socket detection, and replay of the last activity after reconnect.
 
 ## Discord platform setup
 

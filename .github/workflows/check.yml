@@ -220,6 +220,10 @@ jobs:
       - name: Check Discord OAuth broker syntax
         run: node --check discord-bot/index.js
 
+      - name: Test Discord OAuth broker routes
+        working-directory: discord-bot
+        run: npm install --ignore-scripts --no-audit --no-fund && npm test
+
   backend:
     name: Backend · Go
     runs-on: ubuntu-latest
