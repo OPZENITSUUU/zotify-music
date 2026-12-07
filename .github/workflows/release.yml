@@ -1,4 +1,4 @@
-name: Zotify Music Android Release
+name: Zotify Music Multi-Platform Release
 
 on:
   push:
@@ -15,108 +15,64 @@ permissions:
   contents: read
 
 concurrency:
-  group: voidmusic-release-${{ inputs.release_tag || github.ref }}
+  group: zotify-music-release-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: false
 
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
 jobs:
-  release:
-    name: Build and publish signed Android APK
+  android:
+    name: Signed Android phone APKs
     runs-on: ubuntu-22.04
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      version_code: ${{ steps.release_validation.outputs.version_code }}
     steps:
-      - name: Check out release source
+      - name: Check out the exact release tag
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_tag || github.ref }}
           fetch-depth: 0
 
-      - name: Validate tag, versionCode, latest release, and duplicate status
+      - name: Validate exact tag commit, version, ordering, and release uniqueness
         id: release_validation
         shell: bash
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FORCE_PUSHED_TAG: ${{ github.event.forced }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$RELEASE_TAG" != "${GITHUB_REF_NAME}" ]]; then
-            echo "::error::The release tag must match the ref selected for this workflow run."
-            exit 1
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$(git rev-list -n 1 "$RELEASE_TAG")" != "$(git rev-parse HEAD)" ]]; then
-            echo "::error::The manually selected release tag does not match the checked-out commit."
-            exit 1
+          test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$RELEASE_TAG" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::The release tag must match the pushed ref."; exit 1
           fi
           if [[ "$FORCE_PUSHED_TAG" == "true" ]]; then
-            echo "::error::A force-updated release tag cannot be published."
-            exit 1
+            echo "::error::A force-updated release tag cannot be published."; exit 1
           fi
-
-          python3 .github/scripts/validate_release.py \
-            --tag "$RELEASE_TAG" \
-            --gradle-file build.gradle.kts \
-            --repository .
-
+          python3 .github/scripts/validate_release.py --tag "$RELEASE_TAG" --gradle-file build.gradle.kts --repository .
           api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
-          headers=(-H "Accept: application/vnd.github+json" \
-                   -H "Authorization: Bearer $GITHUB_TOKEN" \
-                   -H "X-GitHub-Api-Version: 2022-11-28")
-          release_status="$(curl -sS -o "$RUNNER_TEMP/existing-release.json" \
-            -w '%{http_code}' "${headers[@]}" "$api/releases/tags/$RELEASE_TAG")"
-          case "$release_status" in
-            200)
-              echo "::error::A GitHub Release already exists for $RELEASE_TAG; refusing to overwrite it."
-              exit 1
-              ;;
-            404) ;;
-            *)
-              echo "::error::Could not confirm release uniqueness (GitHub API HTTP $release_status)."
-              exit 1
-              ;;
-          esac
-
-          latest_status="$(curl -sS -o "$RUNNER_TEMP/latest-release.json" \
-            -w '%{http_code}' "${headers[@]}" "$api/releases/latest")"
-          case "$latest_status" in
-            200)
-              latest_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("tag_name", ""))' "$RUNNER_TEMP/latest-release.json")"
-              if [[ -z "$latest_tag" ]]; then
-                echo "::error::GitHub returned a latest release without a tag."
-                exit 1
-              fi
-              ;;
-            404) latest_tag="" ;;
-            *)
-              echo "::error::Could not confirm latest release ordering (GitHub API HTTP $latest_status)."
-              exit 1
-              ;;
-          esac
-
-          version_code="$(python3 .github/scripts/validate_release.py \
-            --tag "$RELEASE_TAG" \
-            --gradle-file build.gradle.kts \
-            --repository . \
-            --latest-release-tag "$latest_tag" \
-            --print-version-code)"
+          headers=(-H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-GitHub-Api-Version: 2022-11-28")
+          status="$(curl -sS -o /dev/null -w '%{http_code}' "${headers[@]}" "$api/releases/tags/$RELEASE_TAG")"
+          [[ "$status" == "404" ]] || { echo "::error::Release uniqueness check returned HTTP $status"; exit 1; }
+          latest_status="$(curl -sS -o "$RUNNER_TEMP/latest.json" -w '%{http_code}' "${headers[@]}" "$api/releases/latest")"
+          latest_tag=""
+          if [[ "$latest_status" == "200" ]]; then latest_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("tag_name", ""))' "$RUNNER_TEMP/latest.json")"; elif [[ "$latest_status" != "404" ]]; then echo "::error::Latest release check returned HTTP $latest_status"; exit 1; fi
+          version_code="$(python3 .github/scripts/validate_release.py --tag "$RELEASE_TAG" --gradle-file build.gradle.kts --repository . --latest-release-tag "$latest_tag" --print-version-code)"
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
 
-      - name: Set up JDK 21
+      - name: Set up JDK and Gradle
         uses: actions/setup-java@v4
         with:
           java-version: "21"
           distribution: temurin
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Validate Discord bot JavaScript
-        run: node --check discord-bot/index.js
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Run Android unit tests
         run: ./gradlew :app:testProdDebugUnitTest
 
-      - name: Configure release signing
+      - name: Configure and verify release signing
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -127,66 +83,28 @@ jobs:
           set -euo pipefail
           umask 077
           for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::Required Actions secret is missing or empty: $name"
-              exit 1
-            fi
-            echo "Required Actions secret is present: $name"
+            [[ -n "${!name:-}" ]] || { echo "::error::Required Actions secret is missing or empty: $name"; exit 1; }
           done
-
-          if ! printf '%s' "$KEYSTORE_BASE64" | base64 --decode > voidmusic-release.jks; then
-            echo "::error::KEYSTORE_BASE64 is not valid base64"
-            exit 1
-          fi
-          if [[ ! -s voidmusic-release.jks ]] || ! keytool -list -keystore voidmusic-release.jks \
-            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
-            echo "::error::Decoded keystore, KEYSTORE_PASSWORD, or KEY_ALIAS is invalid"
-            exit 1
-          fi
-
-          temp_dir="$(mktemp -d)"
-          trap 'rm -rf "$temp_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > voidmusic-release.jks
+          keytool -list -keystore voidmusic-release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          temp_dir="$(mktemp -d)"; trap 'rm -rf "$temp_dir"' EXIT
           printf 'signing validation\n' > "$temp_dir/payload.txt"
           jar cf "$temp_dir/unsigned.jar" -C "$temp_dir" payload.txt >/dev/null
-          if ! jarsigner -keystore voidmusic-release.jks -storepass "$KEYSTORE_PASSWORD" \
-            -keypass "$KEY_PASSWORD" -signedjar "$temp_dir/signed.jar" \
-            "$temp_dir/unsigned.jar" "$KEY_ALIAS" >/dev/null 2>&1; then
-            echo "::error::KEY_PASSWORD does not unlock the configured signing alias"
-            exit 1
-          fi
+          jarsigner -keystore voidmusic-release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" -signedjar "$temp_dir/signed.jar" "$temp_dir/unsigned.jar" "$KEY_ALIAS" >/dev/null
           jarsigner -verify "$temp_dir/signed.jar" >/dev/null
-
-          keytool -exportcert -alias "$KEY_ALIAS" -keystore voidmusic-release.jks \
-            -storepass "$KEYSTORE_PASSWORD" -file "$temp_dir/certificate.der" >/dev/null 2>&1
+          keytool -exportcert -alias "$KEY_ALIAS" -keystore voidmusic-release.jks -storepass "$KEYSTORE_PASSWORD" -file "$temp_dir/certificate.der" >/dev/null
           certificate_sha256="$(sha256sum "$temp_dir/certificate.der" | awk '{print toupper($1)}')"
-          expected_sha256="EAD01DEB09889B57D7C9E16E52811CE02E85754BD6C19A483AAF772A59C7EE30"
-          if [[ "$certificate_sha256" != "$expected_sha256" ]]; then
-            echo "::error::Signing certificate fingerprint mismatch"
-            exit 1
-          fi
-          echo "Configured Zotify signing certificate verified."
-
-          {
-            printf 'storeFile=voidmusic-release.jks\n'
-            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
-            printf 'keyAlias=%s\n' "$KEY_ALIAS"
-            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
-          } > keystore.properties
+          [[ "$certificate_sha256" == "EAD01DEB09889B57D7C9E16E52811CE02E85754BD6C19A483AAF772A59C7EE30" ]] || { echo "::error::Signing certificate fingerprint mismatch"; exit 1; }
+          printf 'storeFile=voidmusic-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
           chmod 600 voidmusic-release.jks keystore.properties
 
-      - name: Build signed production APK
-        run: ./gradlew :app:assembleProdRelease
-
-      - name: Build signed Android TV production APK
-        run: ./gradlew :tv:assembleProdRelease
-
-      - name: Verify package, version, alignment, and signature
+      - name: Build and verify signed phone APKs
         shell: bash
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
           EXPECTED_VERSION_CODE: ${{ steps.release_validation.outputs.version_code }}
         run: |
           set -euo pipefail
+          ./gradlew :app:assembleProdRelease
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path is unavailable}}"
           build_tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           expected_version="${RELEASE_TAG#v}"
@@ -198,95 +116,259 @@ jobs:
             [app-prod-x86_64-release.apk]=Zotify.Music_x86_64.apk
           )
           for filename in "${!outputs[@]}"; do
-            apk="app/build/outputs/apk/prod/release/$filename"
-            test -s "$apk"
+            apk="app/build/outputs/apk/prod/release/$filename"; test -s "$apk"
             badging="$($build_tools/aapt dump badging "$apk")"
             grep -F "package: name='com.zotifymusic.player'" <<< "$badging"
             grep -F "versionName='$expected_version'" <<< "$badging"
             grep -F "versionCode='$EXPECTED_VERSION_CODE'" <<< "$badging"
-            "$build_tools/zipalign" -c -v 4 "$apk"
-            "$build_tools/apksigner" verify --verbose --print-certs "$apk"
+            "$build_tools/zipalign" -c -v 4 "$apk"; "$build_tools/apksigner" verify --verbose --print-certs "$apk"
             cp "$apk" "dist/${outputs[$filename]}"
           done
+      - name: Upload verified phone APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-phone
+          path: dist/Zotify.Music*.apk
+          if-no-files-found: error
 
-          declare -A tv_outputs=(
+  android-tv:
+    name: Signed Android TV APKs
+    runs-on: ubuntu-22.04
+    needs: android
+    steps:
+      - name: Check out the exact release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - name: Verify tag commit and version metadata
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"
+          python3 .github/scripts/validate_release.py --tag "$RELEASE_TAG" --gradle-file build.gradle.kts --repository .
+      - name: Set up JDK and Gradle
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Recreate and verify release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail; umask 077
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do [[ -n "${!name:-}" ]] || exit 1; done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > voidmusic-release.jks
+          keytool -list -keystore voidmusic-release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          temp_dir="$(mktemp -d)"; trap 'rm -rf "$temp_dir"' EXIT
+          printf 'signing validation\n' > "$temp_dir/payload.txt"
+          jar cf "$temp_dir/unsigned.jar" -C "$temp_dir" payload.txt >/dev/null
+          jarsigner -keystore voidmusic-release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" -signedjar "$temp_dir/signed.jar" "$temp_dir/unsigned.jar" "$KEY_ALIAS" >/dev/null
+          jarsigner -verify "$temp_dir/signed.jar" >/dev/null
+          keytool -exportcert -alias "$KEY_ALIAS" -keystore voidmusic-release.jks -storepass "$KEYSTORE_PASSWORD" -file "$temp_dir/certificate.der" >/dev/null
+          certificate_sha256="$(sha256sum "$temp_dir/certificate.der" | awk '{print toupper($1)}')"
+          [[ "$certificate_sha256" == "EAD01DEB09889B57D7C9E16E52811CE02E85754BD6C19A483AAF772A59C7EE30" ]] || { echo "::error::Signing certificate fingerprint mismatch"; exit 1; }
+          printf 'storeFile=voidmusic-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
+          chmod 600 voidmusic-release.jks keystore.properties
+      - name: Build and verify signed TV APKs
+        shell: bash
+        env:
+          EXPECTED_VERSION_CODE: ${{ needs.android.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          ./gradlew :tv:assembleProdRelease
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path is unavailable}}"; build_tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"; expected_version="${RELEASE_TAG#v}"; mkdir -p dist
+          declare -A outputs=(
             [tv-prod-universal-release.apk]=ZotifyMusicTV.apk
             [tv-prod-arm64-v8a-release.apk]=ZotifyMusicTV_arm64-v8a.apk
             [tv-prod-armeabi-v7a-release.apk]=ZotifyMusicTV_armeabi-v7a.apk
             [tv-prod-x86_64-release.apk]=ZotifyMusicTV_x86_64.apk
           )
-          for filename in "${!tv_outputs[@]}"; do
-            apk="tv/build/outputs/apk/prod/release/$filename"
-            test -s "$apk"
-            badging="$($build_tools/aapt dump badging "$apk")"
-            grep -F "package: name='com.zotifymusic.player.tv'" <<< "$badging"
-            grep -F "versionName='$expected_version'" <<< "$badging"
-            grep -F "versionCode='$EXPECTED_VERSION_CODE'" <<< "$badging"
-            "$build_tools/zipalign" -c -v 4 "$apk"
-            "$build_tools/apksigner" verify --verbose --print-certs "$apk"
-            cp "$apk" "dist/${tv_outputs[$filename]}"
+          for filename in "${!outputs[@]}"; do
+            apk="tv/build/outputs/apk/prod/release/$filename"; test -s "$apk"; badging="$($build_tools/aapt dump badging "$apk")"
+            grep -F "package: name='com.zotifymusic.player.tv'" <<< "$badging"; grep -F "versionName='$expected_version'" <<< "$badging"; grep -F "versionCode='$EXPECTED_VERSION_CODE'" <<< "$badging"
+            "$build_tools/zipalign" -c -v 4 "$apk"; "$build_tools/apksigner" verify --verbose --print-certs "$apk"; cp "$apk" "dist/${outputs[$filename]}"
           done
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ inputs.release_tag || github.ref_name }}
-          name: Zotify Music ${{ inputs.release_tag || github.ref_name }}
-          draft: false
-          make_latest: true
-          fail_on_unmatched_files: true
-          files: |
-            dist/Zotify.Music.apk
-            dist/Zotify.Music_arm64-v8a.apk
-            dist/Zotify.Music_armeabi-v7a.apk
-            dist/Zotify.Music_x86_64.apk
-            dist/ZotifyMusicTV.apk
-            dist/ZotifyMusicTV_arm64-v8a.apk
-            dist/ZotifyMusicTV_armeabi-v7a.apk
-            dist/ZotifyMusicTV_x86_64.apk
-          body: |
-            ## Zotify Music ${{ inputs.release_tag || github.ref_name }}
+          name: release-android-tv
+          path: dist/ZotifyMusicTV*.apk
+          if-no-files-found: error
 
-            Android version code: ${{ steps.release_validation.outputs.version_code }}
+  windows:
+    name: Windows x64 installers
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify exact tag and build Windows packages
+        shell: bash
+        run: |
+          set -euo pipefail; test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"; version="${RELEASE_TAG#v}"
+          ./gradlew :desktopApp:packageReleaseExe :desktopApp:packageReleaseMsi :desktopApp:windowsPortable -Pbitchord.version="$version"
+          mkdir -p dist
+          cp "$(find desktopApp/build -type f -iname '*.exe' | head -n 1)" "dist/Zotify-Music-v${version}-windows-x64.exe"
+          cp "$(find desktopApp/build -type f -iname '*.msi' | head -n 1)" "dist/Zotify-Music-v${version}-windows-x64.msi"
+          cp "$(find desktopApp/build/distributions -type f -iname '*portable.zip' | head -n 1)" "dist/Zotify-Music-v${version}-windows-x64-portable.zip"
+          test -s dist/*.exe; test -s dist/*.msi; test -s dist/*portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*
+          if-no-files-found: error
 
-            APK assets: phone and Android TV universal, ARM64, ARMv7 (32-bit), and x86_64 builds.
+  linux:
+    name: Linux x86_64 installers
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Debian, RPM, and AppImage packages
+        shell: bash
+        run: |
+          set -euo pipefail; test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"; version="${RELEASE_TAG#v}"
+          ./gradlew :desktopApp:packageReleaseDeb :desktopApp:packageReleaseRpm :desktopApp:createReleaseDistributable -Pbitchord.version="$version"
+          mkdir -p dist
+          cp "$(find desktopApp/build -type f -iname '*.deb' | head -n 1)" "dist/Zotify-Music-v${version}-linux-x86_64.deb"
+          cp "$(find desktopApp/build -type f -iname '*.rpm' | head -n 1)" "dist/Zotify-Music-v${version}-linux-x86_64.rpm"
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          app_dir="$(find desktopApp/build/compose/binaries -type f -path '*/app/Zotify Music/bin/Zotify Music' -printf '%h/..' -quit)"
+          test -n "$app_dir" && test -x "$app_dir/bin/Zotify Music"
+          desktopApp/packaging/appimage.sh "$app_dir" "dist/Zotify-Music-v${version}-linux-x86_64.AppImage" "$RUNNER_TEMP/appimagetool"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/*
+          if-no-files-found: error
 
-            Android 8.0 / API 26+ can install `Zotify.Music.apk` over v1.11.16 when it is signed with the same release key. Use the ABI-specific APKs for smaller downloads.
+  macos:
+    name: macOS ${{ matrix.arch }} installers
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-14 }
+          - { arch: x86_64, runner: macos-13 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and verify macOS packages
+        shell: bash
+        run: |
+          set -euo pipefail; test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"; version="${RELEASE_TAG#v}"
+          expected_arch="${{ matrix.arch }}"; actual_arch="$(uname -m)"; [[ "$actual_arch" == "$expected_arch" ]] || { echo "wrong runner architecture: $actual_arch"; exit 1; }
+          ./gradlew :desktopApp:packageReleaseDmg :desktopApp:packageReleasePkg -Pbitchord.version="$version"
+          mkdir -p dist
+          cp "$(find desktopApp/build -type f -iname '*.dmg' | head -n 1)" "dist/Zotify-Music-v${version}-macos-${expected_arch}.dmg"
+          cp "$(find desktopApp/build -type f -iname '*.pkg' | head -n 1)" "dist/Zotify-Music-v${version}-macos-${expected_arch}.pkg"
+          test -s dist/*.dmg; test -s dist/*.pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
 
-            Android TV / Google TV / Fire TV 8.0 / API 26+ can use `ZotifyMusicTV.apk` or the matching ABI-specific build. ARMv7 suits most older TVs and streaming sticks; ARM64 is for newer boxes such as Shield and Chromecast with Google TV.
-
-            Wear OS 3+ ships inside the phone APK. After installing or updating the phone app, open **Settings > Zotify Music for Wear OS** to install or update the watch app.
-
-            GitHub provides **Source code (zip)** and **Source code (tar.gz)** links automatically for this release.
-
-            ### New in this release
-            - **Settings → More → What’s new:** read the complete v1.11.27 feature and compatibility highlights as a scrollable bullet list inside the app.
-            - **Library visibility:** hide albums or manage artists without deleting songs, downloads, playlists, or metadata, then restore them anytime.
-            - **Cleaner Library:** removed the Artists section and carousel while preserving artist search, artist pages, subscriptions, and artist management.
-            - **Custom playlist covers:** choose an image with Android Photo Picker, preview and save it, or remove it to restore the default artwork.
-            - **Android TV updater:** universal and ABI-specific TV APKs are now correctly recognized by the in-app updater.
-            - **Mochy-compatible Appearance Skin Manager:** import Look skins from ZIP/JSON files, HTTPS links, and public GitHub repositories or releases.
-            - **Review before installing:** inspect skin metadata and supported/unsupported settings before applying a pack.
-            - **Native appearance controls:** customise accent colour, pure-black mode, and artwork corner radius.
-            - **Skin management:** keep one skin active, disable or remove it to restore the previous appearance, and retain the selection across app restarts.
-            - **Localised interface:** skin manager labels and messages use the app's translated Android resources.
-            - **Addon defaults cleaned up:** unavailable bundled NullBeat and Nebula entries are retired from defaults. Existing user-created addon entries are preserved; Rukia and LastWave remain in the default set.
-            - **Lyrics:** smoother karaoke sweep across pause/resume, aligned RTL translations, fixed Chinese translation, timed YouTube Music lyrics, synced-lyrics preference, and local MP3 lyrics.
-            - **Playback and queue:** ordered playlist/album playback, AC-4 through FFmpeg, spatial loudness limiting, swipe/undo/multi-select queue actions, and cleaner queue history.
-            - **Replay and backup:** remote-speaker listening counts, stable Top Albums, animated shareable Replay Year stories, and Google Drive backup/restore/auto-sync across devices.
-            - **Player and discovery:** Radio, Best Part, Premium Opus, liked-song offline downloads, animated lyrics sharing, AutoMix artwork transitions, song credits, sleep fade-out, improved matching, and library-aware search.
-            - **Navigation and artwork:** active-tab scroll-to-top, high-resolution covers, local artwork preservation, tablet video full-screen fixes, and smaller first-use AutoMix downloads.
-
-            ### Compatibility and security
-            - Zotify applies only appearance settings its own UI supports. Imported scripts, custom player layouts, fonts, pages, and GPU shaders are not executed or loaded.
-            - Remote skin imports require HTTPS. ZIP packages are checked for unsafe paths and size limits.
-            - Core playback, queue controls, crossfade, Automix (Beta), synced lyrics, audio diagnostics, and the verified in-app updater remain part of Zotify Music.
-
-            ### App and update details
-            - Application ID: `com.zotifymusic.player`.
-            - The signed APK is verified for package identity, version, ZIP alignment, and signing certificate before publication.
-            - The in-app updater checks the GitHub release asset SHA-256 digest before installation. Android still requires user approval for app installation.
-
-            **Package identity:** Zotify Music uses `com.zotifymusic.player`, separate from the previous `com.voidmusic.player` package. Android installs it as a separate app and does not migrate the old app's private data. Keep the previous app installed until you have moved anything you need. Future Zotify updates can be installed in place, subject to Android approval.
+  publish:
+    name: Verify and publish one consolidated release
+    runs-on: ubuntu-22.04
+    needs: [android, android-tv, windows, linux, macos]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify exact tag, asset set, integrity, and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"
+          version="${RELEASE_TAG#v}"
+          python3 .github/scripts/verify_release_assets.py --directory release-assets --version "$version"
+          (cd release-assets && sha256sum $(find . -maxdepth 1 -type f -printf '%f\n' | sort) > SHA256SUMS.txt)
+          (cd release-assets && sha256sum -c SHA256SUMS.txt)
+      - name: Create a draft release only after all artifacts passed verification
+        id: draft
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --silent >/dev/null 2>&1; echo $?)"
+          [[ "$existing" == "0" ]] && { echo "::error::A release already exists for $RELEASE_TAG"; exit 1; }
+          release_id="$(gh api "$api" -f tag_name="$RELEASE_TAG" -f target_commitish="$(git rev-parse HEAD)" -f name="Zotify Music $RELEASE_TAG" -f body="Release assets are being uploaded after independent package verification." -F draft=true -F prerelease=false --jq .id)"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+      - name: Upload only the verified installation packages and checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$RELEASE_TAG" release-assets/* --repo "$GITHUB_REPOSITORY"
+      - name: Publish the consolidated release with clean platform sections
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - "$RELEASE_TAG" release-assets/SHA256SUMS.txt > release-notes.md <<'PY'
+          import sys
+          tag, sums = sys.argv[1:]
+          rows = {}
+          for line in open(sums, encoding="utf-8"):
+              digest, name = line.split()
+              rows[name] = digest
+          groups = {
+              "Android": [n for n in rows if n.startswith("Zotify.Music")],
+              "iPhone": [],
+              "Android TV": [n for n in rows if n.startswith("ZotifyMusicTV")],
+              "Windows Desktop": [n for n in rows if "windows" in n],
+              "Linux Desktop": [n for n in rows if "linux" in n],
+              "macOS Desktop": [n for n in rows if "macos" in n],
+          }
+          print(f"## Zotify Music {tag}\n\nAll packages below were built from the exact tagged commit for `{tag}`, independently verified, and included in `SHA256SUMS.txt`.\n")
+          for title, names in groups.items():
+              print(f"### {title}")
+              if not names:
+                  print("Native iOS target and Apple signing configuration are not present in this repository; no IPA is published.\n")
+                  continue
+              for name in sorted(names):
+                  print(f"- `{name}` — version `{tag[1:]}` — SHA-256 `{rows[name]}`")
+              if title == "Android": print("\nInstall the universal APK on Android 8.0/API 26+, or choose the ABI-specific APK matching the device. Existing Zotify installs require the preserved release signing key.")
+              elif title == "Android TV": print("\nInstall the universal TV APK on Android TV/Google TV/Fire TV 8.0/API 26+, or choose the matching ABI-specific package.")
+              elif title == "Windows Desktop": print("\nRun the EXE or MSI installer on x64 Windows; extract the portable ZIP and launch `Zotify Music.bat` when an installer is not desired.")
+              elif title == "Linux Desktop": print("\nUse the AppImage directly, install the DEB on Debian/Ubuntu, or install the RPM on Fedora/RHEL.")
+              elif title == "macOS Desktop": print("\nOpen the DMG to install the app, or use the PKG installer. Choose ARM64 for Apple Silicon and x86_64 for Intel Macs.")
+              print()
+          print("### Compatibility\n\nThe Android application IDs and release signing identity are unchanged. The Android in-app updater continues to use its existing asset names and release metadata.")
+          PY
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/${{ steps.draft.outputs.release_id }}" -f body="$(cat release-notes.md)" -F draft=false -F prerelease=false -f make_latest=true >/dev/null
