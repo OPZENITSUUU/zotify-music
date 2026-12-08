@@ -80,6 +80,7 @@ internal class DiscordGateway(private val accessToken: String) {
             buttons = buttons,
             metadata = metadata,
             applicationId = string("application_id"),
+            syncId = string("sync_id"),
             url = string("url"),
         )
     }
