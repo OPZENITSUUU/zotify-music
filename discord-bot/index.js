@@ -10,6 +10,7 @@ const DISCORD_REDIRECT_URI = process.env.DISCORD_REDIRECT_URI || `${PUBLIC_BASE_
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "16kb" }));
+const SERVICE_VERSION = "1.2.0";
 
 // OAuth state and one-time PKCE tickets are short-lived and single-use.
 const oauthStates = new Map();
@@ -26,14 +27,17 @@ function prune(map) {
   for (const [key, value] of map) if (value.expiresAt <= now) map.delete(key);
 }
 
-app.get("/", (_req, res) => res.json({ service: "Zotify Discord OAuth broker", ready: true, presence: "client-side" }));
-app.get("/health", (_req, res) => res.json({ ok: Boolean(CLIENT_ID && CLIENT_SECRET) }));
+app.get("/", (_req, res) => res.json({ service: "Zotify Discord OAuth broker", version: SERVICE_VERSION, ready: true, presence: "client-side" }));
+app.get("/health", (_req, res) => {
+  const ok = Boolean(CLIENT_ID && CLIENT_SECRET);
+  return res.status(ok ? 200 : 503).json({ ok, version: SERVICE_VERSION, oauth: ok, presence: "client-side" });
+});
 
 // Start the official Discord OAuth authorization-code flow. The custom app
 // redirect is never sent to Discord; Discord redirects only to our HTTPS URL.
 // Open the original browser-based OAuth flow. The broker redirects directly
 // to Discord; the app handles the PKCE callback and token exchange.
-app.get("/auth/discord", (req, res) => {
+function beginDiscordAuthorization(req, res) {
   if (!CLIENT_ID || !CLIENT_SECRET) {
     return res.status(503).send("Discord OAuth is not configured on the service.");
   }
@@ -58,7 +62,12 @@ app.get("/auth/discord", (req, res) => {
   authorize.searchParams.set("scope", "openid identify sdk.social_layer_presence");
   authorize.searchParams.set("state", state);
   return res.redirect(302, authorize.toString());
-});
+}
+
+app.get("/auth/discord", beginDiscordAuthorization);
+// Compatibility alias for releases that used the authorize route name during
+// rollout. Both routes use the same PKCE-bound browser flow.
+app.get("/auth/discord/authorize", beginDiscordAuthorization);
 
 app.get("/auth/discord/callback", async (req, res) => {
   prune(oauthStates);
@@ -165,7 +174,11 @@ app.post("/auth/discord/refresh", async (req, res) => {
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => console.log(`Discord OAuth broker listening on ${PORT}`));
+if (require.main === module) {
+  app.listen(PORT, "0.0.0.0", () => console.log(`Discord OAuth broker listening on ${PORT}`));
+}
 if (!CLIENT_ID || !CLIENT_SECRET) {
   console.warn("Discord OAuth requires DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET.");
 }
+
+module.exports = { app, SERVICE_VERSION };

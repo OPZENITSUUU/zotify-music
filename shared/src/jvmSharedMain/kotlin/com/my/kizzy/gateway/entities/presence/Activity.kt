@@ -29,6 +29,8 @@ data class Activity(
     val metadata: Metadata? = null,
     @SerialName("application_id")
     val applicationId: String? = null,
+    @SerialName("sync_id")
+    val syncId: String? = null,
     @SerialName("url")
     val url: String? = null,
 )

@@ -267,6 +267,10 @@ class DiscordRPC(
         val expiresIn = result.optLong("expires_in", 0L)
         expiresAtMs = if (expiresIn > 0L) System.currentTimeMillis() + expiresIn * 1_000L else 0L
         onTokensRefreshed(accessToken, refreshToken, expiresIn)
+        // IDENTIFY binds the access token to the gateway session. A proactive
+        // refresh must not keep the old-token socket alive for the next push.
+        gateway?.closeRPC()
+        gateway = null
     }
 
     companion object {
