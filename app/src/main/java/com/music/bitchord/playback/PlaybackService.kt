@@ -120,6 +120,7 @@ import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.discord.DiscordRPC
+import com.music.bitchord.data.discord.DiscordSocialPresence
 import com.music.bitchord.data.discord.SpotifyMediaSessionBridge
 import com.music.bitchord.data.discord.discordAudioQualityLine
 import com.music.bitchord.data.innertube.PlaybackTracker
@@ -7040,6 +7041,9 @@ class PlaybackService : MediaLibraryService() {
                         }
                     }
                     discordRpc = null
+                    // Direct Android RPC does not create [discordRpc], so it
+                    // needs its own immediate clear when the master switch is off.
+                    if (!AppSettings.discordRpcEnabled.value) DiscordSocialPresence.clear()
 
                     if (token == null) return@collectLatest
                     val refreshToken = AppSettings.discordRefreshToken.value
@@ -7150,8 +7154,24 @@ class PlaybackService : MediaLibraryService() {
      * track change.
      */
     private fun pushDiscordPresence(exoPlayer: ExoPlayer) {
-        val rpc = discordRpc ?: return
         val song = exoPlayer.currentMediaItem?.toSong() ?: return
+        // Prefer Discord's official Android direct-RPC transport. It talks to
+        // the installed Discord app, so playback presence works without the
+        // fragile OAuth gateway and without storing a user token.
+        if (AppSettings.discordRpcEnabled.value && DiscordSocialPresence.isAvailable) {
+            DiscordSocialPresence.update(
+                title = song.title,
+                artist = song.artist,
+                artworkUrl = song.artworkAt(512),
+                positionMs = exoPlayer.currentPosition,
+                durationMs = exoPlayer.duration.takeIf { it > 0 } ?: 0L,
+                spotifyStyle = AppSettings.discordSpotifySpoof.value,
+                playing = exoPlayer.isPlaying,
+            )
+            discordPresenceUp = true
+            return
+        }
+        val rpc = discordRpc ?: return
         // Read on the main thread, before the push is handed to IO: by the time
         // a coroutine gets to run, the queue may have moved on, and ExoPlayer's
         // state is only legal to read from the thread it was built on.
@@ -7240,7 +7260,12 @@ class PlaybackService : MediaLibraryService() {
      * for a reconnect. Discord clears the card on an activity-less presence.
      */
     private fun clearDiscordPresence() {
-        val rpc = discordRpc ?: return
+        if (DiscordSocialPresence.isAvailable) DiscordSocialPresence.clear()
+        val rpc = discordRpc ?: run {
+            discordPresenceUp = false
+            discordUpdateJob?.cancel()
+            return
+        }
         if (!discordPresenceUp) return
         discordPresenceUp = false
         discordUpdateJob?.cancel()
@@ -7363,6 +7388,7 @@ class PlaybackService : MediaLibraryService() {
         // Last chance to get the current track's minutes onto disk: the scope is
         // cancelled a few lines down and the sampler goes with it.
         ListeningRecorder.onStopped()
+        DiscordSocialPresence.clear()
         // Discord, on the same terms as the ListenBrainz submit above: the
         // service scope is cancelled a few lines down, and a presence left up
         // would advertise a track that stopped when the process did — until

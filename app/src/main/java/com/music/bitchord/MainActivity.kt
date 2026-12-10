@@ -143,6 +143,7 @@ import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.discord.DiscordOAuth
+import com.music.bitchord.data.discord.DiscordSocialPresence
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeShelf
@@ -376,6 +377,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DiscordOAuth.consumeCallback(this, intent, lifecycleScope)
+        // Official Android Discord RPC uses the installed Discord app and does
+        // not require OAuth tokens. Refresh the SDK Activity after recreation.
+        DiscordSocialPresence.initialize(this)
         if (intent?.action == ACTION_OPEN_UPDATE_FROM_NOTIFICATION) {
             updateNotificationTapped.value = true
         }
