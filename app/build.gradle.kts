@@ -223,6 +223,8 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        // Expose the official Discord Social SDK native package to CMake.
+        prefab = true
     }
     testOptions {
         unitTests {
