@@ -261,6 +261,44 @@ val newPipeExtractorRaw: Configuration by configurations.creating {
     isTransitive = false
     isCanBeConsumed = false
 }
+// The recovered official Discord Social SDK archive has a manifest without the
+// package attribute expected by current AGP. Patch only that metadata and restore
+// the Prefab module paths referenced by its CMake config.
+val discordSdkOriginalAar = layout.projectDirectory.file("libs/discord_partner_sdk-recovered.aar")
+val discordSdkPatchedManifest = layout.buildDirectory.file("generated/discord-social-sdk/AndroidManifest.xml")
+val prepareDiscordSdkManifest = tasks.register("prepareDiscordSdkManifest") {
+    inputs.file(discordSdkOriginalAar)
+    outputs.file(discordSdkPatchedManifest)
+    doLast {
+        val originalManifest = zipTree(discordSdkOriginalAar).matching { include("AndroidManifest.xml") }.singleFile.readText()
+        val hasPackage = Regex("""<manifest\b[^>]*\bpackage\s*=""").containsMatchIn(originalManifest)
+        val patchedManifest = if (hasPackage) originalManifest else
+            originalManifest.replaceFirst(Regex("<manifest\\b"), "<manifest package=\"com.discord.socialsdk\"")
+        if (patchedManifest == originalManifest && !hasPackage) throw GradleException("Could not patch Discord SDK manifest")
+        discordSdkPatchedManifest.get().asFile.apply { parentFile.mkdirs(); writeText(patchedManifest) }
+    }
+}
+val patchedDiscordSdkAar = tasks.register<org.gradle.api.tasks.bundling.Zip>("patchDiscordSocialSdkAar") {
+    dependsOn(prepareDiscordSdkManifest)
+    from(zipTree(discordSdkOriginalAar)) {
+        exclude("AndroidManifest.xml")
+        exclude("prefab/modules/discord_partner_sdk/libs/android.arm64-v8a/discord_partner_sdk.so")
+        exclude("prefab/modules/discord_partner_sdk/libs/android.armeabi-v7a/discord_partner_sdk.so")
+        exclude("prefab/modules/discord_partner_sdk/libs/android.x86_64/discord_partner_sdk.so")
+    }
+    from(discordSdkPatchedManifest) { rename { "AndroidManifest.xml" } }
+    from(zipTree(discordSdkOriginalAar)) {
+        include("jni/**/libdiscord_partner_sdk.so")
+        eachFile {
+            val abi = path.substringAfter("jni/").substringBefore("/")
+            path = "prefab/modules/discord_partner_sdk/libs/android.$abi/discord_partner_sdk.so"
+        }
+        includeEmptyDirs = false
+    }
+    archiveFileName.set("discord_partner_sdk.aar")
+    destinationDirectory.set(layout.buildDirectory.dir("intermediates/discord-social-sdk"))
+}
+
 dependencies {
     newPipeExtractorRaw("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
 }
@@ -278,6 +316,7 @@ val newPipeExtractorStripped = tasks.register<org.gradle.api.tasks.bundling.Jar>
 }
 
 dependencies {
+    implementation(files(patchedDiscordSdkAar.map { it.archiveFile.get().asFile }).builtBy(patchedDiscordSdkAar))
     implementation(project(":shared"))
     implementation(project(":sharedUi"))
     // Persistent, battery-aware background checks for verified app updates.
