@@ -7041,6 +7041,9 @@ class PlaybackService : MediaLibraryService() {
                         }
                     }
                     discordRpc = null
+                    // Direct Android RPC does not create [discordRpc], so it
+                    // needs its own immediate clear when the master switch is off.
+                    if (!AppSettings.discordRpcEnabled.value) DiscordSocialPresence.clear()
 
                     if (token == null) return@collectLatest
                     val refreshToken = AppSettings.discordRefreshToken.value
