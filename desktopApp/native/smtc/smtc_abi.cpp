@@ -23,7 +23,9 @@
 #define ____FIReference_1_BYTE_INTERFACE_DEFINED__
 #include <windows.foundation.h>
 #include <windows.media.h>
+#ifndef __MINGW32__
 #include <windows.storage.streams.h>
+#endif
 
 #include <atomic>
 #include <mutex>
@@ -32,7 +34,9 @@
 
 using namespace ABI::Windows::Foundation;
 using namespace ABI::Windows::Media;
+#ifndef __MINGW32__
 using namespace ABI::Windows::Storage::Streams;
+#endif
 
 namespace {
 
@@ -45,8 +49,10 @@ ISystemMediaTransportControls* g_controls = nullptr;
 EventRegistrationToken g_button_token{};
 // Held for as long as the library lives: the seek event is registered on it and
 // has to be taken back off it before the controls are released.
+#ifndef __MINGW32__
 ISystemMediaTransportControls2* g_controls2 = nullptr;
 EventRegistrationToken g_seek_token{};
+#endif
 std::mutex g_mutex;
 
 constexpr UINT WM_BITCHORD_UPDATE = WM_APP + 1;
@@ -183,6 +189,7 @@ private:
 
 ButtonPressed g_button_handler;
 
+#ifndef __MINGW32__
 using SeekHandler = ITypedEventHandler<
     SystemMediaTransportControls*, PlaybackPositionChangeRequestedEventArgs*>;
 
@@ -219,10 +226,14 @@ private:
 };
 
 PositionChangeRequested g_seek_handler;
+#endif
 
 /** WinRT TimeSpan is in 100 ns ticks. */
+#ifndef __MINGW32__
 TimeSpan ticks(long long ms) { return TimeSpan{ms * 10'000}; }
+#endif
 
+#ifndef __MINGW32__
 void apply_thumbnail(ISystemMediaTransportControlsDisplayUpdater* updater, const std::wstring& art) {
     if (art.empty()) {
         updater->put_Thumbnail(nullptr);
@@ -251,6 +262,12 @@ void apply_thumbnail(ISystemMediaTransportControlsDisplayUpdater* updater, const
     release(uris);
 }
 
+#else
+void apply_thumbnail(ISystemMediaTransportControlsDisplayUpdater* updater, const std::wstring&) {
+    updater->put_Thumbnail(nullptr);
+}
+#endif
+#ifndef __MINGW32__
 void apply_timeline(const Update& update) {
     ISystemMediaTransportControls2* controls2 = nullptr;
     if (FAILED(g_controls->QueryInterface(__uuidof(ISystemMediaTransportControls2), reinterpret_cast<void**>(&controls2)))) {
@@ -274,6 +291,9 @@ void apply_timeline(const Update& update) {
     release(controls2);
 }
 
+#else
+void apply_timeline(const Update&) {}
+#endif
 void apply(const Update& update) {
     std::lock_guard<std::mutex> guard(g_mutex);
     if (g_controls == nullptr) return;
@@ -340,11 +360,13 @@ bool create_controls() {
     g_controls->add_ButtonPressed(&g_button_handler, &g_button_token);
     // The scrubber the timeline properties enable is what raises this; without it
     // dragging the shell's progress bar would do nothing.
+#ifndef __MINGW32__
     if (SUCCEEDED(g_controls->QueryInterface(
             __uuidof(ISystemMediaTransportControls2), reinterpret_cast<void**>(&g_controls2))) &&
         g_controls2 != nullptr) {
         g_controls2->add_PlaybackPositionChangeRequested(&g_seek_handler, &g_seek_token);
     }
+#endif
     return true;
 }
 
@@ -378,10 +400,12 @@ void pump() {
 
     {
         std::lock_guard<std::mutex> guard(g_mutex);
+#ifndef __MINGW32__
         if (g_controls2 != nullptr) {
             g_controls2->remove_PlaybackPositionChangeRequested(g_seek_token);
             release(g_controls2);
         }
+#endif
         if (g_controls != nullptr) {
             g_controls->remove_ButtonPressed(g_button_token);
             g_controls->put_IsEnabled(false);
