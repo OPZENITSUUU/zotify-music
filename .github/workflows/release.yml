@@ -216,7 +216,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail; test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"; version="${RELEASE_TAG#v}"
-          ./gradlew :desktopApp:packageReleaseExe :desktopApp:packageReleaseMsi :desktopApp:windowsPortable -Pbitchord.version="$version"
+          ./gradlew --info --stacktrace :desktopApp:packageReleaseExe :desktopApp:packageReleaseMsi :desktopApp:windowsPortable -Pbitchord.version="$version"
           mkdir -p dist
           cp "$(find desktopApp/build -type f -iname '*.exe' | head -n 1)" "dist/Zotify-Music-v${version}-windows-x64.exe"
           cp "$(find desktopApp/build -type f -iname '*.msi' | head -n 1)" "dist/Zotify-Music-v${version}-windows-x64.msi"
