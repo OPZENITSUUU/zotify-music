@@ -293,10 +293,14 @@ val buildAnalysisNative by tasks.registering {
                     if (crossing) add("-DCMAKE_TOOLCHAIN_FILE=${toolchain.absolutePath}")
                 },
             )
+            standardOutput = System.out
+            errorOutput = System.err
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
         providers.exec {
             commandLine(cmakeBinary(), "--build", outputDir.absolutePath, "--config", "Release", "-j", "4")
+            standardOutput = System.out
+            errorOutput = System.err
             environment("JAVA_HOME", javaHome)
         }.result.get().assertNormalExitValue()
     }
