@@ -229,6 +229,7 @@ jobs:
             [[ "$cmake_compiler" == *.exe ]] || cmake_compiler="${cmake_compiler}.exe"
             configure_status=0
             build_status=0
+            set +e
             for spec in "desktopApp/native|desktopApp/build/native/windows" "desktopApp/native/window|desktopApp/build/native-window/windows"; do
               IFS='|' read -r native_source native_dir <<< "$spec"
               if ! cmake -S "$native_source" -B "$native_dir" --fresh -G Ninja \
@@ -243,6 +244,7 @@ jobs:
                 build_status=$?
               fi
             done
+            set -e
             echo "::endgroup::"
             echo "::error::The original native Gradle task failed (exit $gradle_status; diagnostic configure $configure_status; diagnostic build $build_status)."
             exit "$gradle_status"
