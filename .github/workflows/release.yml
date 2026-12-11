@@ -216,46 +216,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail; test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"; version="${RELEASE_TAG#v}"
-          if ./gradlew --info --stacktrace :desktopApp:buildAnalysisNative -Pbitchord.version="$version"; then
-            :
-          else
-            gradle_status=$?
-            echo "::group::Rerun native CMake commands to expose diagnostics"
-            native_dir="desktopApp/build/native/windows"
-            cmake_make_program="$(command -v ninja || true)"
-            cmake_compiler="$(command -v g++ || true)"
-            # Git Bash may resolve PATHEXT tools without the suffix; CMake needs the actual .exe path.
-            [[ "$cmake_make_program" == *.exe ]] || cmake_make_program="${cmake_make_program}.exe"
-            [[ "$cmake_compiler" == *.exe ]] || cmake_compiler="${cmake_compiler}.exe"
-            configure_status=0
-            build_status=0
-            set +e
-            for spec in "desktopApp/native|desktopApp/build/native/windows" "desktopApp/native/window|desktopApp/build/native-window/windows"; do
-              IFS='|' read -r native_source native_dir <<< "$spec"
-              log_file="${native_dir//\//_}-diagnostic.log"
-              cmake -S "$native_source" -B "$native_dir" --fresh -G Ninja \
-                "-DCMAKE_MAKE_PROGRAM=$cmake_make_program" \
-                "-DCMAKE_CXX_COMPILER=$cmake_compiler" \
-                -DCMAKE_BUILD_TYPE=Release >"$log_file" 2>&1
-              cmake_status=$?
-              cat "$log_file"
-              if [[ "$cmake_status" -ne 0 ]]; then
-                configure_status=$cmake_status
-                build_status=not-run
-                continue
-              fi
-              cmake --build "$native_dir" --config Release --verbose -j 4 >>"$log_file" 2>&1
-              cmake_build_status=$?
-              cat "$log_file"
-              if [[ "$cmake_build_status" -ne 0 ]]; then
-                build_status=$cmake_build_status
-              fi
-            done
-            set -e
-            echo "::endgroup::"
-            echo "::error::The original native Gradle task failed (exit $gradle_status; diagnostic configure $configure_status; diagnostic build $build_status)."
-            exit "$gradle_status"
-          fi
+          cmake_make_program="$(command -v ninja || true)"
+          cmake_compiler="$(command -v g++ || true)"
+          [[ "$cmake_make_program" == *.exe ]] || cmake_make_program="${cmake_make_program}.exe"
+          [[ "$cmake_compiler" == *.exe ]] || cmake_compiler="${cmake_compiler}.exe"
+          test -n "$cmake_make_program" && test -n "$cmake_compiler"
+          for spec in "desktopApp/native|desktopApp/build/native/windows" "desktopApp/native/window|desktopApp/build/native-window/windows"; do
+            IFS='|' read -r native_source native_dir <<< "$spec"
+            cmake -S "$native_source" -B "$native_dir" --fresh -G Ninja \
+              "-DCMAKE_MAKE_PROGRAM=$cmake_make_program" \
+              "-DCMAKE_CXX_COMPILER=$cmake_compiler" \
+              -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$native_dir" --config Release --verbose -j 4
+          done
           ./gradlew --info --stacktrace :desktopApp:packageReleaseExe :desktopApp:packageReleaseMsi :desktopApp:windowsPortable -Pbitchord.version="$version"
           mkdir -p dist
           cp "$(find desktopApp/build -type f -iname '*.exe' | head -n 1)" "dist/Zotify-Music-v${version}-windows-x64.exe"
