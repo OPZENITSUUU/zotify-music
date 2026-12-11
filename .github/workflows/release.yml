@@ -216,6 +216,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail; test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"; version="${RELEASE_TAG#v}"
+          if ./gradlew --info --stacktrace :desktopApp:buildAnalysisNative -Pbitchord.version="$version"; then
+            :
+          else
+            gradle_status=$?
+            echo "::group::Rerun native CMake commands to expose diagnostics"
+            native_dir="desktopApp/build/native/windows"
+            cmake_make_program="$(command -v ninja || true)"
+            cmake_compiler="$(command -v g++ || true)"
+            if cmake -S desktopApp/native -B "$native_dir" --fresh -G Ninja \
+              "-DCMAKE_MAKE_PROGRAM=$cmake_make_program" \
+              "-DCMAKE_CXX_COMPILER=$cmake_compiler" \
+              -DCMAKE_BUILD_TYPE=Release; then
+              configure_status=0
+              if cmake --build "$native_dir" --config Release --verbose -j 4; then
+                build_status=0
+              else
+                build_status=$?
+              fi
+            else
+              configure_status=$?
+              build_status=not-run
+            fi
+            echo "::endgroup::"
+            echo "::error::The original native Gradle task failed (exit $gradle_status; diagnostic configure $configure_status; diagnostic build $build_status)."
+            exit "$gradle_status"
+          fi
           ./gradlew --info --stacktrace :desktopApp:packageReleaseExe :desktopApp:packageReleaseMsi :desktopApp:windowsPortable -Pbitchord.version="$version"
           mkdir -p dist
           cp "$(find desktopApp/build -type f -iname '*.exe' | head -n 1)" "dist/Zotify-Music-v${version}-windows-x64.exe"
