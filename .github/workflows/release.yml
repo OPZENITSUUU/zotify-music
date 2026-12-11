@@ -224,6 +224,9 @@ jobs:
             native_dir="desktopApp/build/native/windows"
             cmake_make_program="$(command -v ninja || true)"
             cmake_compiler="$(command -v g++ || true)"
+            # Git Bash may resolve PATHEXT tools without the suffix; CMake needs the actual .exe path.
+            [[ "$cmake_make_program" == *.exe ]] || cmake_make_program="${cmake_make_program}.exe"
+            [[ "$cmake_compiler" == *.exe ]] || cmake_compiler="${cmake_compiler}.exe"
             if cmake -S desktopApp/native -B "$native_dir" --fresh -G Ninja \
               "-DCMAKE_MAKE_PROGRAM=$cmake_make_program" \
               "-DCMAKE_CXX_COMPILER=$cmake_compiler" \
