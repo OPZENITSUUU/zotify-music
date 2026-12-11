@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Git tag to validate, build, and publish"
+        description: "Git tag to validate, build, and stage as a draft"
         required: true
         type: string
 
@@ -296,7 +296,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Verify and publish one consolidated release
+    name: Verify and stage a draft release for approval
     runs-on: ubuntu-22.04
     needs: [android, android-tv, windows, linux, macos]
     permissions:
@@ -335,14 +335,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$RELEASE_TAG" release-assets/* --repo "$GITHUB_REPOSITORY"
-      - name: Publish the consolidated release with clean platform sections
+      - name: Prepare verified draft release notes for approval
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_VERSION_CODE: ${{ needs.android.outputs.version_code }}
         run: |
           set -euo pipefail
-          python3 - "$RELEASE_TAG" release-assets/SHA256SUMS.txt > release-notes.md <<'PY'
+          python3 - "$RELEASE_TAG" release-assets/SHA256SUMS.txt "$ANDROID_VERSION_CODE" > release-notes.md <<'PY'
           import sys
-          tag, sums = sys.argv[1:]
+          tag, sums, android_version_code = sys.argv[1:]
+          if not android_version_code.isdecimal() or int(android_version_code) <= 0:
+              raise SystemExit("Android version code must be a positive integer")
           rows = {}
           for line in open(sums, encoding="utf-8"):
               digest, name = line.split()
@@ -355,7 +358,7 @@ jobs:
               "Linux Desktop": [n for n in rows if "linux" in n],
               "macOS Desktop": [n for n in rows if "macos" in n],
           }
-          print(f"## Zotify Music {tag}\n\nAll packages below were built from the exact tagged commit for `{tag}`, independently verified, and included in `SHA256SUMS.txt`.\n")
+          print(f"## Zotify Music {tag}\n\nAndroid version code: {android_version_code}\n\n### New in this release\n- **More Settings:** removed the Manage Library and Contact Owner entries; renamed the owner heading to Zotify Music Owner while keeping the username and Discord ID copy.\n\nAll packages below were built from the exact tagged commit for `{tag}`, independently verified, and included in `SHA256SUMS.txt`.\n")
           for title, names in groups.items():
               print(f"### {title}")
               if not names:
@@ -371,4 +374,4 @@ jobs:
               print()
           print("### Compatibility\n\nThe Android application IDs and release signing identity are unchanged. The Android in-app updater continues to use its existing asset names and release metadata.")
           PY
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/${{ steps.draft.outputs.release_id }}" -f body="$(cat release-notes.md)" -F draft=false -F prerelease=false -f make_latest=true >/dev/null
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/${{ steps.draft.outputs.release_id }}" -f body="$(cat release-notes.md)" -F draft=true -F prerelease=false >/dev/null
