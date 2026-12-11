@@ -273,7 +273,7 @@ val buildAnalysisNative by tasks.registering {
         } else {
             null
         }
-        providers.exec {
+        val configureOutput = providers.exec {
             commandLine(
                 buildList {
                     addAll(listOf(cmakeBinary(), "-S", cmakeSource.absolutePath, "-B", outputDir.absolutePath))
@@ -293,16 +293,29 @@ val buildAnalysisNative by tasks.registering {
                     if (crossing) add("-DCMAKE_TOOLCHAIN_FILE=${toolchain.absolutePath}")
                 },
             )
-            standardOutput = System.out
-            errorOutput = System.err
             environment("JAVA_HOME", javaHome)
-        }.result.get().assertNormalExitValue()
-        providers.exec {
+        }
+        val configureResult = configureOutput.result.get()
+        configureOutput.standardOutput.asText.get().takeIf { it.isNotBlank() }?.let {
+            logger.lifecycle("CMake configure stdout:\n$it")
+        }
+        configureOutput.standardError.asText.get().takeIf { it.isNotBlank() }?.let {
+            logger.lifecycle("CMake configure stderr:\n$it")
+        }
+        configureResult.assertNormalExitValue()
+
+        val buildOutput = providers.exec {
             commandLine(cmakeBinary(), "--build", outputDir.absolutePath, "--config", "Release", "-j", "4")
-            standardOutput = System.out
-            errorOutput = System.err
             environment("JAVA_HOME", javaHome)
-        }.result.get().assertNormalExitValue()
+        }
+        val buildResult = buildOutput.result.get()
+        buildOutput.standardOutput.asText.get().takeIf { it.isNotBlank() }?.let {
+            logger.lifecycle("CMake build stdout:\n$it")
+        }
+        buildOutput.standardError.asText.get().takeIf { it.isNotBlank() }?.let {
+            logger.lifecycle("CMake build stderr:\n$it")
+        }
+        buildResult.assertNormalExitValue()
     }
 }
 
