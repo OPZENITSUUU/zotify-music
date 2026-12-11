@@ -227,20 +227,22 @@ jobs:
             # Git Bash may resolve PATHEXT tools without the suffix; CMake needs the actual .exe path.
             [[ "$cmake_make_program" == *.exe ]] || cmake_make_program="${cmake_make_program}.exe"
             [[ "$cmake_compiler" == *.exe ]] || cmake_compiler="${cmake_compiler}.exe"
-            if cmake -S desktopApp/native -B "$native_dir" --fresh -G Ninja \
-              "-DCMAKE_MAKE_PROGRAM=$cmake_make_program" \
-              "-DCMAKE_CXX_COMPILER=$cmake_compiler" \
-              -DCMAKE_BUILD_TYPE=Release; then
-              configure_status=0
-              if cmake --build "$native_dir" --config Release --verbose -j 4; then
-                build_status=0
-              else
+            configure_status=0
+            build_status=0
+            for spec in "desktopApp/native|desktopApp/build/native/windows" "desktopApp/native/window|desktopApp/build/native-window/windows"; do
+              IFS='|' read -r native_source native_dir <<< "$spec"
+              if ! cmake -S "$native_source" -B "$native_dir" --fresh -G Ninja \
+                "-DCMAKE_MAKE_PROGRAM=$cmake_make_program" \
+                "-DCMAKE_CXX_COMPILER=$cmake_compiler" \
+                -DCMAKE_BUILD_TYPE=Release; then
+                configure_status=$?
+                build_status=not-run
+                continue
+              fi
+              if ! cmake --build "$native_dir" --config Release --verbose -j 4; then
                 build_status=$?
               fi
-            else
-              configure_status=$?
-              build_status=not-run
-            fi
+            done
             echo "::endgroup::"
             echo "::error::The original native Gradle task failed (exit $gradle_status; diagnostic configure $configure_status; diagnostic build $build_status)."
             exit "$gradle_status"
