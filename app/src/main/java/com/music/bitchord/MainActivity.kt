@@ -328,7 +328,6 @@ import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.ui.screens.HomeScreen
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryScreen
-import com.music.bitchord.ui.screens.LibraryManagementScreen
 import com.music.bitchord.ui.screens.PlaylistCoverEditorDialog
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.bitchord.ui.screens.SearchScreen
@@ -3000,9 +2999,6 @@ private fun BitChordApp(
                                 settingsSubScreen = "account_scrobbling"
                                 showAccountScrobbling = true
                             },
-                            onLibraryManagement = {
-                                settingsSubScreen = "library_management"
-                            },
                             onEqualizer = {
                                 settingsSubScreen = "equalizer"
                                 showEqualizer = true
@@ -3562,27 +3558,6 @@ private fun BitChordApp(
                 // Discord (pushed over Account) was covered by the page it opened
                 // from — hence skipped while it is up.
                 when (settingsSubScreen.takeUnless { showDiscord || showSpotify }) {
-                    "library_management" -> {
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = MaterialTheme.colorScheme.background,
-                        ) {
-                            val entries = (libraryState as? UiState.Success)?.data?.shelves.orEmpty()
-                                .flatMap { it.items }
-                                .mapNotNull { item -> item.browseId?.let { it to item.title } }
-                                .distinctBy { it.first }
-                            LibraryManagementScreen(
-                                albums = entries.filter { viewModel.browseTypeOf(it.first) == BrowseType.ALBUM },
-                                artists = entries.filter { viewModel.browseTypeOf(it.first) == BrowseType.ARTIST },
-                                hiddenAlbums = hiddenLibraryAlbumIds,
-                                hiddenArtists = hiddenLibraryArtistIds,
-                                onBack = { settingsSubScreen = null },
-                                onUnhideAlbum = AppSettings::unhideLibraryAlbum,
-                                onApplyArtists = AppSettings::setHiddenLibraryArtists,
-                                contentPadding = listPadding,
-                            )
-                        }
-                    }
                     "account_scrobbling" -> {
                         Surface(
                             modifier = Modifier.fillMaxSize(),

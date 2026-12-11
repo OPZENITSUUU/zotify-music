@@ -149,7 +149,6 @@ import com.music.bitchord.ui.performance.supportedPerformanceRefreshRates
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.NerdStats
-import com.music.bitchord.data.OwnerContactClient
 import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
@@ -187,7 +186,6 @@ fun SettingsScreen(
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onAccountScrobbling: () -> Unit,
-    onLibraryManagement: () -> Unit,
     onEqualizer: () -> Unit,
     onOpenReplay: () -> Unit,
     onLyricsSources: () -> Unit,
@@ -400,13 +398,6 @@ fun SettingsScreen(
     var showListenBrainzTokenDialog by remember { mutableStateOf(false) }
     var showLastfmLoginDialog by remember { mutableStateOf(false) }
     var showWhatsNewDialog by rememberSaveable { mutableStateOf(false) }
-    var showOwnerContactDialog by rememberSaveable { mutableStateOf(false) }
-    var ownerContactType by rememberSaveable { mutableStateOf(0) }
-    var ownerContactMessage by rememberSaveable { mutableStateOf("") }
-    var ownerContactSending by remember { mutableStateOf(false) }
-    var ownerContactError by remember { mutableStateOf<String?>(null) }
-    val ownerContactClient = remember { OwnerContactClient() }
-    val ownerContactScope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
     val scrobbleScope = rememberCoroutineScope()
 
@@ -515,17 +506,6 @@ fun SettingsScreen(
                     } ?: stringResource(R.string.listen_together_subtitle),
                     badge = party.members.size.takeIf { party.inParty && it > 1 }?.toString(),
                     onClick = onListenTogether,
-                )
-            }
-        }
-
-        SearchableSettingsGroup(search, header = stringResource(R.string.library)) {
-            row("manage library", "hidden albums", "artists", "library") {
-                SettingsRow(
-                    icon = Icons.Rounded.LibraryMusic,
-                    title = stringResource(R.string.manage_library),
-                    subtitle = stringResource(R.string.hidden_albums),
-                    onClick = onLibraryManagement,
                 )
             }
         }
@@ -1462,10 +1442,10 @@ fun SettingsScreen(
         }
 
         SearchableSettingsGroup(search, category = SettingsCategory.MORE) {
-            row(stringResource(R.string.owner_contact), "owner", "contact", "bug report", "feedback", "feature request", "discord", "opzenitsu_69") {
+            row(stringResource(R.string.zotify_music_owner), "owner", "discord", "opzenitsu_69") {
                 SettingsRow(
                     icon = Icons.Rounded.Person,
-                    title = stringResource(R.string.void_music_owner),
+                    title = stringResource(R.string.zotify_music_owner),
                     subtitle = stringResource(R.string.owner_nickname),
                 )
                 RowDivider()
@@ -1480,18 +1460,6 @@ fun SettingsScreen(
                         }) {
                             Text(stringResource(R.string.copy_discord_id))
                         }
-                    },
-                )
-                RowDivider()
-                SettingsRow(
-                    icon = Icons.Rounded.Draw,
-                    title = stringResource(R.string.contact_owner),
-                    subtitle = stringResource(R.string.contact_owner_subtitle),
-                    onClick = {
-                        ownerContactType = 0
-                        ownerContactMessage = ""
-                        ownerContactError = null
-                        showOwnerContactDialog = true
                     },
                 )
             }
@@ -1835,134 +1803,6 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showWhatsNewDialog = false }) {
                     Text(stringResource(R.string.close))
-                }
-            },
-        )
-    }
-
-    if (showOwnerContactDialog) {
-        val contactTypes = listOf(
-            stringResource(R.string.owner_contact_bug),
-            stringResource(R.string.owner_contact_feedback),
-            stringResource(R.string.owner_contact_feature),
-        )
-        AlertDialog(
-            onDismissRequest = {
-                if (!ownerContactSending) showOwnerContactDialog = false
-            },
-            title = { Text(stringResource(R.string.contact_owner)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        stringResource(R.string.owner_contact_instructions),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    contactTypes.forEachIndexed { index, label ->
-                        TextButton(
-                            enabled = !ownerContactSending,
-                            onClick = {
-                                ownerContactType = index
-                                ownerContactError = null
-                            },
-                        ) {
-                            Text(
-                                text = if (ownerContactType == index) "✓  $label" else label,
-                                color = if (ownerContactType == index) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = ownerContactMessage,
-                        onValueChange = {
-                            ownerContactMessage = it
-                            ownerContactError = null
-                        },
-                        label = { Text(stringResource(R.string.owner_contact_message_hint)) },
-                        minLines = 3,
-                        maxLines = 5,
-                        enabled = !ownerContactSending,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextButton(
-                        enabled = !ownerContactSending,
-                        onClick = {
-                            clipboardManager.setText(
-                                androidx.compose.ui.text.AnnotatedString("opzenitsu_69"),
-                            )
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.owner_discord_id_copied),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        },
-                    ) {
-                        Text(stringResource(R.string.copy_discord_id))
-                    }
-                    ownerContactError?.let { error ->
-                        Text(
-                            text = error,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !ownerContactSending,
-                    onClick = {
-                        val message = ownerContactMessage.trim()
-                        if (message.isEmpty()) {
-                            ownerContactError = context.getString(R.string.owner_enter_message)
-                        } else {
-                            ownerContactSending = true
-                            ownerContactError = null
-                            val type = when (ownerContactType) {
-                                1 -> "feedback"
-                                2 -> "feature_request"
-                                else -> "bug_report"
-                            }
-                            ownerContactScope.launch {
-                                val result = ownerContactClient.send(type, message)
-                                ownerContactSending = false
-                                if (result.delivered) {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.owner_message_sent),
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                    ownerContactMessage = ""
-                                    showOwnerContactDialog = false
-                                } else {
-                                    ownerContactError = context.getString(
-                                        when (result.failure) {
-                                            OwnerContactClient.Failure.NOT_CONFIGURED -> R.string.owner_contact_not_configured
-                                            OwnerContactClient.Failure.RATE_LIMITED -> R.string.owner_contact_rate_limited
-                                            OwnerContactClient.Failure.NETWORK -> R.string.owner_contact_network_error
-                                            else -> R.string.owner_contact_send_failed
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    },
-                ) {
-                    Text(
-                        stringResource(
-                            if (ownerContactSending) R.string.owner_contact_sending
-                            else R.string.send_to_discord,
-                        ),
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !ownerContactSending,
-                    onClick = { showOwnerContactDialog = false },
-                ) {
-                    Text(stringResource(R.string.cancel))
                 }
             },
         )
