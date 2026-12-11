@@ -8,7 +8,7 @@
  * and the resource class are unchanged from :sharedUi, so the desktop's imports
  * did not move; that is safe only because no module depends on both.
  */
-val cmp = "1.10.3"
+val cmp = "1.12.2"
 
 /**
  * What the desktop graph resolves, and what this module is compiled against.
