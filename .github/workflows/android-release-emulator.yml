@@ -1,6 +1,8 @@
 name: Android Release APK Emulator Smoke Test
 
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -13,11 +15,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-release-emulator-${{ inputs.release_tag || github.ref_name }}
+  group: android-release-emulator-${{ inputs.release_tag || 'v1.11.29' }}
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+  RELEASE_TAG: ${{ inputs.release_tag || 'v1.11.29' }}
   APP_ID: com.zotifymusic.player
 
 jobs:
@@ -27,7 +29,6 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Download the published ARM64 APK and verify its release checksum
-        id: apk
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
