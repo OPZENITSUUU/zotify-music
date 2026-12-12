@@ -249,7 +249,6 @@ jobs:
           sdkmanager \
             "platform-tools" \
             "platforms;android-35" \
-            "platforms;android-37" \
             "build-tools;35.0.0" \
             "cmake;3.22.1" \
             "ndk;27.2.12479018"
