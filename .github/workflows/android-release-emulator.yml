@@ -23,12 +23,12 @@ env:
   APP_ID: com.zotifymusic.player
 
 jobs:
-  android-11-arm64:
-    name: Android 11 (API 30) · ARM64 release APK
-    runs-on: macos-15
-    timeout-minutes: 35
+  android-11-x86_64:
+    name: Android 11 (API 30) · Universal release APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - name: Download the published ARM64 APK and verify its release checksum
+      - name: Download the published universal APK and verify its release checksum
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -55,7 +55,7 @@ jobs:
           if release.get("draft") or release.get("prerelease"):
               raise SystemExit("The selected release must be published and not a prerelease.")
 
-          expected_name = "Zotify.Music_arm64-v8a.apk"
+          expected_name = "Zotify.Music.apk"
           matches = [asset for asset in release.get("assets", []) if asset.get("name") == expected_name]
           if len(matches) != 1:
               raise SystemExit(f"Expected exactly one {expected_name} asset; found {len(matches)}.")
@@ -75,21 +75,21 @@ jobs:
           expected_sha256="$(printf '%s\n' "$metadata" | sed -n '2p')"
           [[ -n "$asset_url" && "$expected_sha256" =~ ^[0-9a-fA-F]{64}$ ]]
 
-          apk="$RUNNER_TEMP/Zotify.Music_arm64-v8a.apk"
+          apk="$RUNNER_TEMP/Zotify.Music.apk"
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
             "$asset_url" --output "$apk"
-          echo "$expected_sha256  $apk" | shasum -a 256 --check
-          echo "APK size: $(du -h "$apk" | cut -f1)"
+          echo "$expected_sha256  $apk" | sha256sum --check
+          echo "Universal APK size: $(du -h "$apk" | cut -f1)"
 
-      - name: Run Android 11 ARM64 emulator and launch the release APK
+      - name: Run Android 11 x86_64 emulator and launch the universal release APK
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_5
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot -no-metrics
           disable-animations: true
           script: |
             set -euo pipefail
@@ -97,10 +97,10 @@ jobs:
 
             adb wait-for-device
             adb shell getprop ro.build.version.sdk | grep -Fx "30"
-            adb shell getprop ro.product.cpu.abi | grep -Fx "arm64-v8a"
+            adb shell getprop ro.product.cpu.abi | grep -Fx "x86_64"
             adb logcat -c
 
-            adb install -r "$RUNNER_TEMP/Zotify.Music_arm64-v8a.apk"
+            adb install -r "$RUNNER_TEMP/Zotify.Music.apk"
             adb shell pm path "$APP_ID" | grep -q "base.apk"
             adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1
 
@@ -118,12 +118,12 @@ jobs:
               exit 1
             }
 
-            echo "PASS: $RELEASE_TAG ARM64 APK installed and stayed running on Android 11 (API 30)."
+            echo "PASS: $RELEASE_TAG universal APK installed and stayed running on Android 11 (API 30) x86_64 emulator."
 
       - name: Upload emulator logcat on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: zotify-android-11-arm64-emulator-logcat
+          name: zotify-android-11-x86_64-emulator-logcat
           path: emulator-logcat.txt
           if-no-files-found: ignore
