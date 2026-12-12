@@ -27,6 +27,10 @@ object DiscordSocialPresence {
     @Synchronized
     fun initialize(activity: Activity) {
         try {
+            // The Social SDK communicates with the installed Discord app. Do
+            // not load its optional native library when that companion app is
+            // absent; the legacy RPC path remains available in that case.
+            activity.packageManager.getApplicationInfo(DISCORD_PACKAGE, 0)
             // The SDK keeps an Activity reference; refresh it after Android recreates
             // MainActivity (rotation, process restore, or returning from Settings).
             com.discord.socialsdk.DiscordSocialSdkInit.setEngineActivity(activity)
@@ -88,4 +92,5 @@ object DiscordSocialPresence {
     private external fun nativeRunCallbacks()
 
     private const val CALLBACK_INTERVAL_MS = 100L
+    private const val DISCORD_PACKAGE = "com.discord"
 }
