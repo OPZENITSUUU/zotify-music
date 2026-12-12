@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <audioclient.h>
 #include <dwmapi.h>
+#define INITGUID
 #include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
 #include <propvarutil.h>
