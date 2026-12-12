@@ -30,7 +30,6 @@ class StartupSmokeTest {
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
-            instrumentation.waitForIdleSync()
             // Catch asynchronous initialization crashes that happen just after onCreate.
             Thread.sleep(5_000L)
 
