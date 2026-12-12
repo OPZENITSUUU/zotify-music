@@ -281,6 +281,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
+            bash <<'BASH'
             set -Eeuo pipefail
             DIAG_DIR="$RUNNER_TEMP/android-emulator-diagnostics"
             mkdir -p "$DIAG_DIR"
@@ -440,6 +441,7 @@ jobs:
             test -s "$DIAG_DIR/release-startup-screenshot.png"
             echo "Official release startup passed: pid=$release_pid_after_wait, activity=$RELEASE_ACTIVITY, API=$api_level"
             echo "::endgroup::"
+            BASH
 
       - name: Upload dev APK and exact tested release APK (Actions artifacts only)
         if: always()
