@@ -272,6 +272,9 @@ jobs:
         env:
           ANDROID_PACKAGE: com.dev.zotifymusic.player
           ANDROID_ACTIVITY: com.music.bitchord.MainActivity
+          # The hosted Linux runner may not expose /dev/kvm. The emulator action
+          # uses -accel off in that case; this opt-in lets it fall back to TCG.
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 35
           target: google_apis
