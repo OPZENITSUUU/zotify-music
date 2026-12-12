@@ -223,7 +223,7 @@ jobs:
 
           api37="$sdk_root/platforms/android-37.0"
           if [[ ! -f "$api37/android.jar" ]] || \
-             ! grep -Fxq 'AndroidVersion.ApiLevel=37' "$api37/source.properties"; then
+             ! grep -Fxq 'AndroidVersion.ApiLevel=37.0' "$api37/source.properties"; then
             echo "::error::SDK Manager did not install a valid Android 17/API 37 platform at $api37."
             exit 1
           fi
@@ -231,7 +231,7 @@ jobs:
             ln -s android-37.0 "$sdk_root/platforms/android-37"
           fi
           if [[ ! -f "$sdk_root/platforms/android-37/android.jar" ]] || \
-             ! grep -Fxq 'AndroidVersion.ApiLevel=37' "$sdk_root/platforms/android-37/source.properties"; then
+             ! grep -Fxq 'AndroidVersion.ApiLevel=37.0' "$sdk_root/platforms/android-37/source.properties"; then
             echo "::error::Android API 37 compatibility alias is missing or invalid."
             exit 1
           fi
