@@ -376,9 +376,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DiscordOAuth.consumeCallback(this, intent, lifecycleScope)
-        // Official Android Discord RPC uses the installed Discord app and does
-        // not require OAuth tokens. Refresh the SDK Activity after recreation.
-        DiscordSocialPresence.initialize(this)
         if (intent?.action == ACTION_OPEN_UPDATE_FROM_NOTIFICATION) {
             updateNotificationTapped.value = true
         }
@@ -498,6 +495,19 @@ class MainActivity : AppCompatActivity() {
                 supportedRefreshRate.toFloat()
             } else {
                 View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+            }
+        }
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        // Keep the optional Discord native SDK out of Activity.onCreate. A
+        // missing or incompatible native SDK must never prevent the app UI and
+        // playback service from starting. Initialization still happens after
+        // the first frame and refreshes the Activity after recreation.
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                DiscordSocialPresence.initialize(this)
             }
         }
     }
