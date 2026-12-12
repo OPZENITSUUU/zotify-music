@@ -203,9 +203,13 @@ jobs:
           printf 'sdk.dir=%s\n' "$sdk_root" > local.properties
           chmod 600 local.properties
 
+          # API 37 is currently distributed as the Android 17 preview platform.
+          # Use preview channel 3 for that compile platform only; the emulator
+          # remains on the stable API 35 Google APIs x86_64 system image.
+          "$sdkmanager" --channel=3 --install "platforms;android-37"
+
           "$sdkmanager" --install \
             "platform-tools" \
-            "platforms;android-37" \
             "build-tools;35.0.0" \
             "cmake;3.22.1" \
             "ndk;27.0.12077973" \
