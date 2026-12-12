@@ -1,5 +1,8 @@
 package com.music.bitchord
 
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,9 +42,25 @@ class StartupSmokeTest {
                     activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
                 )
                 assertNotNull("MainActivity must have a window decor view", activity.window?.decorView)
+                val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                val composeView = findComposeView(content)
+                    ?: throw AssertionError("MainActivity must host its Compose UI")
+                assertTrue("The Compose UI host must be visible", composeView.isShown)
+                assertTrue("The Compose UI host must be laid out", composeView.isLaidOut)
+                assertTrue("The Compose UI host must have non-zero width", composeView.width > 0)
+                assertTrue("The Compose UI host must have non-zero height", composeView.height > 0)
             }
         } finally {
             scenario.close()
         }
+    }
+
+    private fun findComposeView(view: View): ComposeView? {
+        if (view is ComposeView) return view
+        if (view !is ViewGroup) return null
+        for (index in 0 until view.childCount) {
+            findComposeView(view.getChildAt(index))?.let { return it }
+        }
+        return null
     }
 }
