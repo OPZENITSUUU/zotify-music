@@ -162,8 +162,9 @@ jobs:
             shared/build/reports/tests/
 
   android:
-    name: Android
-    runs-on: ubuntu-latest
+    name: Android · API 35 emulator
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -173,39 +174,177 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      # settings.gradle.kts reads local.properties and ANDROID_HOME /
+      # ANDROID_SDK_ROOT while Gradle is evaluating project settings. Configure
+      # these before the first Gradle invocation, not in a later build step.
+      - name: Configure Android SDK before Gradle settings evaluation
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$sdk_root" ]]; then
+            echo "::error::Android SDK directory does not exist: $sdk_root"
+            exit 1
+          fi
+          sdk_root="$(realpath "$sdk_root")"
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [[ -z "$sdkmanager" ]]; then
+            sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          if [[ -z "$sdkmanager" || ! -x "$sdkmanager" ]]; then
+            echo "::error::Android sdkmanager was not found under $sdk_root"
+            exit 1
+          fi
+
+          {
+            echo "ANDROID_HOME=$sdk_root"
+            echo "ANDROID_SDK_ROOT=$sdk_root"
+          } >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$sdk_root" > local.properties
+          chmod 600 local.properties
+
+          "$sdkmanager" --install \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;27.0.12077973" \
+            "emulator"
+
+      - name: Enable KVM when available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod 666 /dev/kvm
+            echo "KVM acceleration enabled:"
+            ls -l /dev/kvm
+          else
+            echo "::warning::/dev/kvm is unavailable on this runner; emulator acceleration may be slower."
+          fi
+
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Write local.properties
-        if: github.event_name == 'push'
-        env:
-          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
-        run: |
-          umask 077
-          printf 'LASTFM_API_KEY=%s\n' "$LASTFM_API_KEY" > local.properties
-          printf 'LASTFM_SECRET=%s\n' "$LASTFM_SECRET" >> local.properties
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
 
-      - run: chmod +x gradlew
+      - name: Boot Android 35 x86_64 emulator and run Android verification
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -Eeuo pipefail
+            DIAG_DIR="$RUNNER_TEMP/android-emulator-diagnostics"
+            mkdir -p "$DIAG_DIR"
 
-      - name: Tests
-        run: ./gradlew testDevDebugUnitTest
+            collect_diagnostics() {
+              result=$?
+              set +e
+              adb logcat -d -v threadtime > "$DIAG_DIR/logcat-full.txt" 2>&1
+              adb shell dumpsys activity activities > "$DIAG_DIR/activity-state.txt" 2>&1
+              adb shell dumpsys package com.dev.zotifymusic.player > "$DIAG_DIR/app-package-state.txt" 2>&1
+              adb exec-out screencap -p > "$DIAG_DIR/emulator-screenshot.png" 2>/dev/null
+              printf 'exit_code=%s\n' "$result" > "$DIAG_DIR/workflow-exit-status.txt"
+            }
+            trap collect_diagnostics EXIT
 
-      - name: Build the dev APK
-        # APK split packaging can race in parallel on the shared app/Wear outputs.
-        run: ./gradlew --no-parallel assembleDevDebug
+            adb wait-for-device
+            boot_completed="$(adb shell getprop sys.boot_completed | tr -d '\r')"
+            if [[ "$boot_completed" != "1" ]]; then
+              echo "::error::Android emulator did not report boot completion."
+              exit 1
+            fi
+            api_level="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+            echo "$api_level" | tee "$DIAG_DIR/emulator-api-level.txt"
+            if [[ "$api_level" != "35" ]]; then
+              echo "::error::Expected Android API 35, received API $api_level."
+              exit 1
+            fi
 
-      - name: Upload the dev APK
+            adb shell input keyevent 82 || true
+            adb logcat -c
+
+            echo "::group::Android unit tests"
+            ./gradlew --no-parallel testDevDebugUnitTest
+            echo "::endgroup::"
+
+            echo "::group::DevDebug APK assembly"
+            ./gradlew --no-parallel assembleDevDebug
+            test -n "$(find app/build/outputs/apk/dev/debug -maxdepth 1 -type f -name '*.apk' -print -quit)"
+            echo "::endgroup::"
+
+            echo "::group::Connected Android instrumentation tests"
+            ./gradlew --no-parallel connectedDevDebugAndroidTest
+            echo "::endgroup::"
+
+            APP_ID="com.dev.zotifymusic.player"
+            ACTIVITY="$APP_ID/com.music.bitchord.MainActivity"
+            adb shell am force-stop "$APP_ID"
+            adb logcat -c
+            adb shell am start -W -n "$ACTIVITY" | tee "$DIAG/startup-launch.txt"
+
+            app_pid=""
+            for attempt in $(seq 1 25); do
+              app_pid="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' || true)"
+              [[ -n "$app_pid" ]] && break
+              sleep 1
+            done
+            if [[ -z "$app_pid" ]]; then
+              echo "::error::Zotify Music process did not remain alive after MainActivity launch."
+              exit 1
+            fi
+
+            sleep 8
+            app_pid_after_wait="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' || true)"
+            if [[ -z "$app_pid_after_wait" ]]; then
+              echo "::error::Zotify Music exited during the startup stability window."
+              exit 1
+            fi
+
+            adb shell dumpsys activity activities > "$DIAG/startup-activity-state.txt"
+            if ! grep -Fq "$ACTIVITY" "$DIAG/startup-activity-state.txt"; then
+              echo "::error::MainActivity is not present in the active Android activity state."
+              exit 1
+            fi
+
+            adb logcat -d -v threadtime > "$DIAG/startup-logcat.txt"
+            grep -E -i 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|Process: com\.dev\.zotifymusic\.player' \
+              "$DIAG/startup-logcat.txt" > "$DIAG/runtime-exceptions.txt" || true
+            if grep -E -A15 -B3 'FATAL EXCEPTION|Fatal signal' "$DIAG/startup-logcat.txt" \
+                | grep -Fq "$APP_ID"; then
+              echo "::error::A fatal Android runtime exception was recorded for Zotify Music."
+              exit 1
+            fi
+
+            adb exec-out screencap -p > "$DIAG/startup-screenshot.png"
+            echo "Startup smoke test passed: pid=$app_pid_after_wait, activity=$ACTIVITY, API=$api_level"
+
+      - name: Upload dev APK for testing (Actions artifact only)
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: zotify-dev-debug
           path: app/build/outputs/apk/dev/debug/*.apk
+          if-no-files-found: error
 
-      - name: Upload test reports
-        if: failure()
+      - name: Upload Android emulator diagnostics and Gradle reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-test-reports
-          path: app/build/reports/tests/
+          name: android-emulator-diagnostics
+          path: |
+            ${{ runner.temp }}/android-emulator-diagnostics/
+            app/build/reports/tests/
+            app/build/test-results/
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
+          retention-days: 14
 
   discord-broker:
     name: Discord broker · Node
