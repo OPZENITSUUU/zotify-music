@@ -27,15 +27,26 @@ include(":desktopApp")
 // build at all.
 // Read as a Properties file, not line by line: Android Studio writes the path
 // escaped (`C\:\Users\...` on Windows), and only Properties undoes that.
-val androidSdk: String? = file("local.properties")
+val localAndroidSdk: String? = file("local.properties")
     .takeIf { it.isFile }
     ?.let { f -> java.util.Properties().apply { f.inputStream().use(::load) } }
     ?.getProperty("sdk.dir")
     ?.trim()
-    ?: System.getenv("ANDROID_HOME")
-    ?: System.getenv("ANDROID_SDK_ROOT")
+    ?.takeIf { it.isNotEmpty() }
 
-if (androidSdk != null && file(androidSdk).isDirectory) {
+val androidSdkCandidates = listOfNotNull(
+    localAndroidSdk,
+    System.getenv("ANDROID_HOME")?.trim()?.takeIf { it.isNotEmpty() },
+    System.getenv("ANDROID_SDK_ROOT")?.trim()?.takeIf { it.isNotEmpty() },
+)
+val androidSdk = androidSdkCandidates.firstOrNull { sdkPath ->
+    val sdkDirectory = file(sdkPath)
+    sdkDirectory.isDirectory &&
+        sdkDirectory.resolve("platform-tools").isDirectory &&
+        sdkDirectory.resolve("platforms").isDirectory
+}
+
+if (androidSdk != null) {
     include(":app")
     include(":tv")
     include(":wearos")
