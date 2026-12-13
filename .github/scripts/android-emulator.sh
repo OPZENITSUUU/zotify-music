@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+diagnostics="android-emulator-diagnostics"
+mkdir -p "$diagnostics"
+status=0
+
+./gradlew --no-parallel \
+  testDevDebugUnitTest \
+  assembleDevDebug \
+  connectedDevDebugAndroidTest || status=$?
+
+# Exercise the launchable activity outside the test runner too. This catches a
+# process that dies shortly after a successful test finish.
+adb shell am force-stop "$ANDROID_PACKAGE" || true
+adb shell am start -W -n "$ANDROID_PACKAGE/$ANDROID_ACTIVITY" > "$diagnostics/launch.txt" || status=$?
+sleep 5
+if ! adb shell pidof "$ANDROID_PACKAGE" >/dev/null; then
+  echo "Application process is not running after startup" >> "$diagnostics/startup-failure.txt"
+  status=1
+fi
+
+adb logcat -d -v threadtime > "$diagnostics/logcat.txt" || true
+adb exec-out screencap -p > "$diagnostics/emulator.png" || true
+grep -E 'FATAL EXCEPTION|AndroidRuntime|(^|[[:space:]])(Exception|Error)(:|[[:space:]])|Caused by:' \
+  "$diagnostics/logcat.txt" > "$diagnostics/runtime-exceptions.txt" || true
+
+exit "$status"
