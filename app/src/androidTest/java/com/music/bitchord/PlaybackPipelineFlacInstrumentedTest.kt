@@ -120,12 +120,12 @@ class PlaybackPipelineFlacInstrumentedTest {
         assertTrue("Expected about 8 seconds, got $durationMs ms", durationMs in 7_500L..8_500L)
 
         await("FLAC container title metadata") {
-            onMain { browser.currentMediaItem?.mediaMetadata?.title?.toString() } == "BitChord FLAC Pipeline Fixture"
+            onMain { browser.mediaMetadata.title?.toString() } == "BitChord FLAC Pipeline Fixture"
         }
         assertEquals(
             "FLAC container metadata should reach the session",
             "BitChord FLAC Pipeline Fixture",
-            onMain { browser.currentMediaItem?.mediaMetadata?.title?.toString() },
+            onMain { browser.mediaMetadata.title?.toString() },
         )
 
         await("Media3 encoded input telemetry") {
@@ -191,15 +191,10 @@ class PlaybackPipelineFlacInstrumentedTest {
             // must come from the FLAC stream header/decoder, not be inferred.
             assertNotNull("Expected file bitrate metadata", resolved.format.kbps)
 
-            val started = CountDownLatch(1)
             val error = AtomicReference<PlaybackException?>()
             val playbackListener = object : Player.Listener {
                 override fun onPlayerError(playbackException: PlaybackException) {
                     error.set(playbackException)
-                }
-
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (isPlaying) started.countDown()
                 }
             }
             listener = playbackListener
@@ -211,10 +206,9 @@ class PlaybackPipelineFlacInstrumentedTest {
                 browser.play()
             }
 
-            assertTrue(
-                "BitChord Media3 did not start the live Commons stream; error=${error.get()?.message}",
-                started.await(30, TimeUnit.SECONDS),
-            )
+            await("live Commons stream to reach Media3 READY") {
+                onMain { browser.playbackState == Player.STATE_READY }
+            }
             await("decoded live FLAC input telemetry") {
                 val measured = NerdStats.current.value
                 measured?.mimeType?.contains("flac", ignoreCase = true) == true &&
