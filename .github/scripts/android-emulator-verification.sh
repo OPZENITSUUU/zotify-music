@@ -51,6 +51,22 @@ echo "::group::Connected Android instrumentation tests"
 ./gradlew --no-parallel connectedDevDebugAndroidTest
 echo "::endgroup::"
 
+echo "::group::Minified APK Discord JNI callback regression check"
+./gradlew --no-parallel assembleDevBenchmark
+BENCHMARK_APK="$(find app/build/outputs/apk/dev/benchmark -maxdepth 1 -type f -name 'app-dev-universal-benchmark.apk' -print -quit)"
+if [[ -z "$BENCHMARK_APK" ]]; then
+  BENCHMARK_APK="$(find app/build/outputs/apk/dev/benchmark -maxdepth 1 -type f -name 'app-dev-x86_64-benchmark.apk' -print -quit)"
+fi
+if [[ -z "$BENCHMARK_APK" ]]; then
+  echo "::error::assembleDevBenchmark did not produce a minified APK."
+  exit 1
+fi
+python3 .github/scripts/assert_apk_dex_classes.py "$BENCHMARK_APK" \
+  com.discord.socialsdk.DiscordSocialSdkInit \
+  com.discord.socialsdk.AuthenticationClientCallback \
+  | tee "$DIAG_DIR/dev-benchmark-discord-jni-classes.txt"
+echo "::endgroup::"
+
 APP_ID="com.dev.zotifymusic.player"
 ACTIVITY="$APP_ID/com.music.bitchord.MainActivity"
 adb install -r "$DEV_APK" | tee "$DIAG_DIR/dev-apk-install.txt"
