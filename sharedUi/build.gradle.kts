@@ -19,7 +19,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
  * grew. Compiling the module against the version the desktop actually
  * resolves keeps the compile-time link and the runtime link the same.
  */
-val cmp = "1.10.3"
+val cmp = "1.12.2"
 
 /** What the desktop graph resolves; see the comment above. */
 val CMP_DESKTOP =
