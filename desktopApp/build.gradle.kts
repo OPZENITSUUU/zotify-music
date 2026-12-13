@@ -144,7 +144,7 @@ dependencies {
 
     // JVM equivalent of Android's QuickJS module host.
     implementation("org.graalvm.polyglot:polyglot:24.1.2")
-    implementation("org.graalvm.polyglot:js:24.1.2")
+    implementation("org.graalvm.polyglot:js:25.6.5.1")
     implementation("org.graalvm.js:js-language:24.1.2")
 
     testImplementation(kotlin("test"))
