@@ -283,7 +283,7 @@ jobs:
           profile: pixel_2
           force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim
           script: bash .github/scripts/android-emulator.sh
 
       - name: Upload emulator diagnostics
@@ -293,7 +293,7 @@ jobs:
           name: android-emulator-diagnostics
           if-no-files-found: warn
           path: |
-            android-emulator-diagnostics/
+            ${{ runner.temp }}/android-emulator-diagnostics/
             app/build/reports/tests/
             app/build/outputs/androidTest-results/
             app/build/outputs/logs/

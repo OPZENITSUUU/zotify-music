@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-diagnostics="android-emulator-diagnostics"
+diagnostics="${RUNNER_TEMP:-.}/android-emulator-diagnostics"
 mkdir -p "$diagnostics"
 status=0
 
