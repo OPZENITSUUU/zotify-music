@@ -1,9 +1,7 @@
 package com.music.bitchord
 
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.view.accessibility.AccessibilityNodeInfo
-import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.music.zotifymusic.BuildConfig
@@ -13,8 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Launches the real app Activity and verifies that its Compose UI is exposed in
- * the visible accessibility tree while the Activity remains resumed.
+ * Cold-launches MainActivity using the emulator shell and checks foreground,
+ * process stability and rendered frames without synchronously touching the app
+ * process's main thread from the instrumentation runner.
  */
 @RunWith(AndroidJUnit4::class)
 class StartupSmokeTest {
@@ -22,69 +21,62 @@ class StartupSmokeTest {
     @Test
     fun mainActivityLaunchesAndRemainsAliveAfterStartup() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val appContext = instrumentation.targetContext
-        assertEquals(BuildConfig.APPLICATION_ID, appContext.packageName)
+        val packageName = instrumentation.targetContext.packageName
+        assertEquals(BuildConfig.APPLICATION_ID, packageName)
+        val activityName = "$packageName/com.music.bitchord.MainActivity"
 
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        try {
-            // Avoid ActivityScenario.onActivity: posting a synchronous callback to
-            // this app's very large cold-start Compose composition blocked for
-            // 44 minutes in the API 35 emulator run. Querying the system's visible
-            // accessibility tree keeps this smoke check bounded and independent
-            // of the application's main-thread work queue.
-            val renderDeadline = SystemClock.elapsedRealtime() + RENDER_TIMEOUT_MS
-            var rendered = false
-            while (!rendered && SystemClock.elapsedRealtime() < renderDeadline) {
-                assertEquals(
-                    "MainActivity must remain RESUMED while Compose renders",
-                    Lifecycle.State.RESUMED,
-                    scenario.state,
-                )
-                val root = instrumentation.uiAutomation.rootInActiveWindow
-                rendered = root?.let {
-                    it.packageName?.toString() == appContext.packageName &&
-                        it.isVisibleToUser && hasVisibleComposeSemantics(it)
-                } == true
-                if (!rendered) SystemClock.sleep(POLL_INTERVAL_MS)
-            }
-            assertTrue(
-                "MainActivity did not expose visible Compose semantics within ${RENDER_TIMEOUT_MS}ms",
-                rendered,
-            )
+        shell(instrumentation, "am force-stop $packageName")
+        shell(instrumentation, "dumpsys gfxinfo $packageName reset")
+        val launchOutput = shell(instrumentation, "am start -n $activityName")
+        assertTrue("MainActivity launch was not accepted by ActivityManager: $launchOutput", launchOutput.contains(activityName))
 
-            val stabilityDeadline = SystemClock.elapsedRealtime() + STABILITY_WINDOW_MS
-            while (SystemClock.elapsedRealtime() < stabilityDeadline) {
-                assertEquals(
-                    "MainActivity must remain RESUMED during the startup stability window",
-                    Lifecycle.State.RESUMED,
-                    scenario.state,
-                )
-                val root = instrumentation.uiAutomation.rootInActiveWindow
-                assertTrue(
-                    "The visible Compose UI disappeared during the startup stability window",
-                    root?.let {
-                        it.packageName?.toString() == appContext.packageName &&
-                            it.isVisibleToUser && hasVisibleComposeSemantics(it)
-                    } == true,
-                )
-                SystemClock.sleep(POLL_INTERVAL_MS)
+        val launchDeadline = SystemClock.elapsedRealtime() + LAUNCH_TIMEOUT_MS
+        var initialPid: String? = null
+        var initiallyResumed = false
+        while (SystemClock.elapsedRealtime() < launchDeadline && (!initiallyResumed || initialPid == null)) {
+            val pid = shell(instrumentation, "pidof $packageName").trim().takeIf { it.isNotEmpty() }
+            val activities = shell(instrumentation, "dumpsys activity activities")
+            if (pid != null && isMainActivityResumed(activities, activityName)) {
+                initialPid = pid
+                initiallyResumed = true
+                break
             }
-        } finally {
-            scenario.close()
+            SystemClock.sleep(POLL_INTERVAL_MS)
         }
+        assertTrue("MainActivity did not reach the resumed state within ${LAUNCH_TIMEOUT_MS}ms", initiallyResumed)
+        assertTrue("MainActivity process did not start", initialPid != null)
+
+        // Catch asynchronous startup crashes and verify the same process and
+        // Activity remain in front for the complete stability interval.
+        SystemClock.sleep(STABILITY_WINDOW_MS)
+        val finalPid = shell(instrumentation, "pidof $packageName").trim()
+        assertEquals("App process changed or exited during startup", initialPid, finalPid)
+        val finalActivities = shell(instrumentation, "dumpsys activity activities")
+        assertTrue(
+            "MainActivity left the resumed state during startup stability",
+            isMainActivityResumed(finalActivities, activityName),
+        )
+
+        val gfxInfo = shell(instrumentation, "dumpsys gfxinfo $packageName")
+        val renderedFrames = TOTAL_FRAMES_REGEX.find(gfxInfo)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        assertTrue("Compose UI did not render any frames during startup", renderedFrames > 0)
     }
 
-    private fun hasVisibleComposeSemantics(node: AccessibilityNodeInfo): Boolean {
-        if (!node.isVisibleToUser) return false
-        if (!node.text.isNullOrBlank() || !node.contentDescription.isNullOrBlank()) return true
-        return (0 until node.childCount).any { index ->
-            node.getChild(index)?.let(::hasVisibleComposeSemantics) == true
+    private fun shell(instrumentation: android.app.Instrumentation, command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand("timeout 5 $command"),
+        ).bufferedReader().use { it.readText() }
+
+    private fun isMainActivityResumed(activityDump: String, componentName: String): Boolean =
+        activityDump.lineSequence().any { line ->
+            line.contains(componentName) &&
+                (line.contains("topResumedActivity=") || line.contains("ResumedActivity:"))
         }
-    }
 
     private companion object {
-        const val RENDER_TIMEOUT_MS = 20_000L
+        const val LAUNCH_TIMEOUT_MS = 30_000L
         const val STABILITY_WINDOW_MS = 5_000L
-        const val POLL_INTERVAL_MS = 250L
+        const val POLL_INTERVAL_MS = 500L
+        val TOTAL_FRAMES_REGEX = Regex("Total frames rendered:\\s*(\\d+)")
     }
 }

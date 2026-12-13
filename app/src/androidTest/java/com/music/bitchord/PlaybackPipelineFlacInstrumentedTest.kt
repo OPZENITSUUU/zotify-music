@@ -187,8 +187,8 @@ class PlaybackPipelineFlacInstrumentedTest {
             val resolved = runBlocking { source.stream(trackId, StreamRequest.Lossless) }
                 ?: throw AssertionError("Commons could not resolve the live search result to a playable stream")
             assertEquals("flac", resolved.format.codec?.lowercase())
-            // Commons has no sample-rate/depth tags for this file; those facts
-            // must come from the FLAC stream header/decoder, not be inferred.
+            // Keep catalogue claims separate from decoder-measured facts. The
+            // chosen live file reports a sample rate but not a bit depth.
             assertNotNull("Expected file bitrate metadata", resolved.format.kbps)
 
             val error = AtomicReference<PlaybackException?>()
@@ -223,8 +223,8 @@ class PlaybackPipelineFlacInstrumentedTest {
             measured.bitDepth?.let { assertEquals("Decoded bit depth must agree when Media3 exposes it", 16, it) }
             assertEquals(config.displayName, measured.sourceName)
             assertEquals("flac", measured.claimed?.codec?.lowercase())
-            assertEquals("Missing source metadata must stay unknown", null, measured.claimed?.sampleRateHz)
-            assertEquals("Missing source metadata must stay unknown", null, measured.claimed?.bitDepth)
+            assertEquals("Source sample-rate claim should be retained separately", resolved.format.sampleRateHz, measured.claimed?.sampleRateHz)
+            assertEquals("Source bit-depth claim should be retained separately", resolved.format.bitDepth, measured.claimed?.bitDepth)
             assertNotNull("Source bitrate claim should be retained separately", measured.claimed?.kbps)
         } finally {
             listener?.let { playbackListener ->
