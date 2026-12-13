@@ -1,6 +1,7 @@
 package com.music.bitchord
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.music.zotifymusic.BuildConfig
 import androidx.test.ext.junit.runners.AndroidJUnit4
 
 import org.junit.Test
@@ -19,6 +20,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.music.bitchord", appContext.packageName)
+        assertEquals(BuildConfig.APPLICATION_ID, appContext.packageName)
     }
 }

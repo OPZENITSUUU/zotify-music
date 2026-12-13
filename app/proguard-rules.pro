@@ -28,6 +28,10 @@
 -keep class net.engio.mbassy.** { *; }
 -keep class org.bouncycastle.** { *; }
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+# Discord's native JNI_OnLoad looks up SDK classes by name, including
+# AuthenticationClientCallback. R8 otherwise removes these Java-side callbacks
+# as unused, leaving the native SDK to abort with java_class == null.
+-keep class com.discord.** { *; }
 # The vendored FFmpeg extension's JNI calls back into this by name to grow
 # its output buffer (native/ffmpeg/ffmpeg_jni.cc, JNI_OnLoad).
 -keep,includedescriptorclasses class androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder {

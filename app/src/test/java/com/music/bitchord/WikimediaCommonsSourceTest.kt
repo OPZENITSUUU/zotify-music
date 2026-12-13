@@ -69,6 +69,7 @@ class WikimediaCommonsSourceTest {
         assertEquals(16, stream.format.bitDepth)
         assertEquals(795, stream.format.kbps)
         assertEquals(249, stream.durationSec)
+        assertTrue(stream.headers["User-Agent"].orEmpty().contains("Zotify Music"))
     }
 
     @Test

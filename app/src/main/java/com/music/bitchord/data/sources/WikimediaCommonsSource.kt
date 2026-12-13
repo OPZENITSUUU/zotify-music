@@ -100,6 +100,7 @@ class WikimediaCommonsSource(
             SourceStream(
                 url = file.url,
                 format = file.format,
+                headers = mapOf("User-Agent" to USER_AGENT),
                 durationSec = file.durationSec,
             )
         } catch (e: Exception) {
@@ -241,7 +242,7 @@ class WikimediaCommonsSource(
         const val MAX_RESPONSE_BYTES = 1_048_576
         const val UPLOAD_HOST = "upload.wikimedia.org"
         const val API_ENDPOINT = "https://commons.wikimedia.org/w/api.php"
-        const val USER_AGENT = "BitChord personal fork (Wikimedia Commons source; https://github.com/OPZENITSUUU/BitChord)"
+        const val USER_AGENT = "Zotify Music Android app (Wikimedia Commons source; https://github.com/OPZENITSUUU/zotify-music)"
         val ACCEPTED_FLAC_MIME = setOf("audio/flac", "audio/x-flac")
     }
 }
