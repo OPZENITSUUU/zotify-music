@@ -262,6 +262,7 @@ jobs:
           sudo modprobe kvm || true
           sudo modprobe kvm_intel || true
           if [[ -e /dev/kvm ]]; then
+            sudo chmod 666 /dev/kvm || true
             echo "KVM is available"
           else
             echo "KVM is not available; emulator will use software acceleration"
