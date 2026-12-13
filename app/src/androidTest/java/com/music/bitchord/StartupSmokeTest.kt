@@ -11,7 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Cold-launches MainActivity using the emulator shell and checks foreground,
+ * Launches MainActivity using the emulator shell and checks foreground,
  * process stability and rendered frames without synchronously touching the app
  * process's main thread from the instrumentation runner.
  */
@@ -25,7 +25,9 @@ class StartupSmokeTest {
         assertEquals(BuildConfig.APPLICATION_ID, packageName)
         val activityName = "$packageName/com.music.bitchord.MainActivity"
 
-        shell(instrumentation, "am force-stop $packageName")
+        // Instrumentation shares the target app process on this runner. The
+        // host-side verifier performs the true cold force-stop/relaunch after
+        // connected tests complete; stopping it here would kill this test.
         shell(instrumentation, "dumpsys gfxinfo $packageName reset")
         val launchOutput = shell(instrumentation, "am start -n $activityName")
         assertTrue("MainActivity launch was not accepted by ActivityManager: $launchOutput", launchOutput.contains(activityName))
