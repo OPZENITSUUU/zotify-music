@@ -19,6 +19,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.music.bitchord", appContext.packageName)
+        assertEquals("com.dev.zotifymusic.player", appContext.packageName)
     }
 }

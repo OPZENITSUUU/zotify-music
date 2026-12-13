@@ -207,6 +207,104 @@ jobs:
           name: android-test-reports
           path: app/build/reports/tests/
 
+  android-emulator:
+    name: Android · Emulator (API 35)
+    runs-on: ubuntu-latest
+    # Keep device-backed checks separate from the existing Android build job.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure hosted Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$sdk_root"
+          sdkmanager_path="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$sdkmanager_path"
+          sdkmanager_dir="$(dirname "$sdkmanager_path")"
+          {
+            echo "ANDROID_HOME=$sdk_root"
+            echo "ANDROID_SDK_ROOT=$sdk_root"
+          } >> "$GITHUB_ENV"
+          echo "$sdk_root/platform-tools" >> "$GITHUB_PATH"
+          echo "$sdkmanager_dir" >> "$GITHUB_PATH"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${ANDROID_HOME:-}"
+          test -d "$ANDROID_HOME"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;27.2.12479018"
+          # settings.gradle.kts is evaluated before any Android project exists.
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+
+      - name: Enable KVM when available
+        shell: bash
+        run: |
+          sudo modprobe kvm || true
+          sudo modprobe kvm_intel || true
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod 666 /dev/kvm || true
+            echo "KVM is available"
+          else
+            echo "KVM is not available; emulator will use software acceleration"
+          fi
+
+      - name: Run Android tests and build dev APK in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_PACKAGE: com.dev.zotifymusic.player
+          ANDROID_ACTIVITY: com.music.bitchord.MainActivity
+          # The hosted Linux runner may not expose /dev/kvm. The emulator action
+          # uses -accel off in that case; this opt-in lets it fall back to TCG.
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim
+          script: bash .github/scripts/android-emulator.sh
+
+      - name: Upload emulator diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-diagnostics
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/android-emulator-diagnostics/
+            app/build/reports/tests/
+            app/build/outputs/androidTest-results/
+            app/build/outputs/logs/
+
+      - name: Upload emulator APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zotify-dev-debug-emulator
+          path: app/build/outputs/apk/dev/debug/*.apk
+
   discord-broker:
     name: Discord broker · Node
     runs-on: ubuntu-latest
